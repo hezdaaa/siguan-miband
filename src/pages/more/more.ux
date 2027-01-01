@@ -1,0 +1,173 @@
+<template>
+    <div class="page">
+        <img class="bcg" src="/common/bg/空_夜.jpg"></img>
+        <img class="bt" src="/common/bt.png"></img>
+        <img class="hd" src="/common/hd.png"></img>
+
+        <scroll id="mainScroll" class="scroll" scroll-y="{{true}}">
+            <div class="header">
+                <text class="title">更多</text>
+            </div>
+            <div class="content" onclick="lctruote">
+                <text class="mid">流程图</text>
+            </div>
+            <div class="content" onclick="cgruote">
+                <text class="mid">鉴赏模式</text>
+            </div>
+        </scroll>
+
+        <!-- 返回按钮 -->
+        <img class="back-btn" src="/common/back.png" onclick="back"></img>
+
+        <!-- 页面切换遮罩（fx 风格横向布帘） -->
+        <div class="page-transition-mask" if="{{maskVisible}}" style="left: {{maskX}}px;">
+</div>
+    </div>
+</template>
+
+<script>
+import { initMask, enterPage, goPage, goBack as navBack, resetNav } from '../../common/nav.js'
+
+export default {
+    data: {
+        maskVisible: false,
+        maskX: 0
+    },
+
+    onInit() {
+        initMask(this);
+    },
+
+    onShow() {
+        enterPage(this);
+    },
+
+    onHide() {
+        resetNav(this);
+    },
+
+    back() {
+        navBack(this);
+    },
+
+    // 跳转到流程图页面
+    lctruote() {
+        goPage(this, 'pages/lct');
+    },
+
+    // 跳转到鉴赏模式
+    cgruote() {
+        goPage(this, 'pages/cgs');
+    }
+};
+</script>
+
+<style>
+/* 页面基础样式 */
+.page {
+    background-color: #bbbbbb;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+    width: 336px;
+    height: 480px;
+    position: relative;
+}
+
+/* 背景图片 */
+.bcg {
+    position: absolute;
+    width: 336px;
+    height: 480px;
+    top: 0;
+    left: 0;
+    z-index: -1;
+    object-fit: cover;
+}
+
+/* 底部装饰 */
+.bt {
+    position: absolute;
+    bottom: 0;
+    width: 336px;
+    z-index: 1;
+}
+
+/* 顶部装饰 */
+.hd {
+    position: absolute;
+    top: 0;
+    width: 336px;
+    z-index: 1;
+}
+
+/* 滚动区域 */
+.scroll {
+    height: 400px;
+    text-align: left;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+    z-index: 0;
+    flex: 1;
+    width: 90%;
+    margin-top: 20px;
+}
+
+/* 头部标题 */
+.header {
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    margin-bottom: 20px;
+}
+
+/* 主标题样式 */
+.title {
+    font-size: 36px;
+    color: #ebebeb;
+    font-weight: bold;
+}
+
+/* 内容区域 */
+.content {
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    background-color: rgba(255, 255, 255, 0.726);
+    border-radius: 15px;
+    padding: 10px;
+    border: 1px solid #e0e0e0;
+    margin: 15px;
+}
+
+.mid {
+    font-size: 35px;
+    color: #000;
+    font-weight: 800;
+}
+
+/* 返回按钮 */
+.back-btn {
+    position: absolute;
+    left: 15px;
+    top: 15px;
+    z-index: 3;
+}
+
+/* 页面切换遮罩（fx 风格横向布帘） */
+.page-transition-mask {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 336px;
+    height: 480px;
+    background-color: #000000;
+    z-index: 3000;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+}
+
+</style>

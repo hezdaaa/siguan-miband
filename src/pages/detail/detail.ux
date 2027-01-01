@@ -1,0 +1,2213 @@
+<template>
+  <div class="page" onswipe="pageSwipe" onlongpress="displayPage" onclick="playPage">
+    
+    <!-- 当前背景，缩放类绑定（blur 时背景放大模拟模糊） -->
+    <image class="backgroundimg {{currentBackgroundScaleClass}}"
+           src="{{currentBackground}}"
+           onerror="onImageError('background', currentBackground)"></image>
+    <!-- 下一张背景 -->
+    <image class="backgroundimg next-background {{nextBackgroundScaleClass}}" 
+           src="{{nextBackground}}" if="{{showNextBackground}}"
+           onerror="onImageError('nextBackground', nextBackground)"></image>
+  
+    <!-- 当前CG图层 -->
+    <image class="cgimg" src="{{cgimg}}" if="{{cgimg}}"
+           onerror="onImageError('cg', cgimg)"></image>
+    <!-- 下一张CG -->
+    <image class="cgimg next-cg" src="{{nextCg}}" if="{{showNextCg}}"
+           onerror="onImageError('nextCg', nextCg)"></image>
+    
+    <!-- 立绘图层（实时拼装：身体 + 表情）
+         与正常版一致的写法：char-wrap 定位身体，表情相对身体左上角定位 -->
+    <div class="character-container" if="{{characterimg && !cgimg && !sdimg}}">
+      <div class="char-wrap" style="left: {{bodyLeft}}px; top: {{bodyTop}}px; width: {{bodyPixelW}}px; height: {{bodyPixelH}}px;">
+        <image class="characterimg" if="{{bodyEpoch > -1}}"
+               src="{{characterimg}}"
+               style="width: {{bodyPixelW}}px; height: {{bodyPixelH}}px;"
+               onerror="onImageError('character', characterimg)"></image>
+        <image class="faceimg" if="{{faceimg && faceEpoch > -1}}"
+               src="{{faceimg}}"
+               style="left: {{facex}}px; top: {{facey}}px; width: {{facePixelW}}px; height: {{facePixelH}}px;"
+               onerror="onImageError('face', faceimg)"></image>
+      </div>
+    </div>
+    <!-- 透明 CG/道具（KAG 里 ev 可叠在背景上，不隐藏背景和立绘） -->
+    <image class="cgimg cgimg-overlay" src="{{cgimgF}}" if="{{cgimgF}}"
+           onerror="onImageError('cgimg', cgimgF)"></image>
+    <!-- 动画期间预解码下一页透明叠层，纯黑时再换 -->
+    <image class="cgimg-preload" src="{{nextCgImg}}" if="{{nextCgImg}}"></image>
+    <!-- SD 小人：底座 + 叠加层（场景里常同时出现两人） -->
+    <div class="sd-container" if="{{sdimg || sd0img}}">
+      <image class="sdimg" src="{{sd0img}}" if="{{sd0img}}"
+             onerror="onImageError('sd0', sd0img)"></image>
+      <image class="sdimg" src="{{sdimg}}"
+             onerror="onImageError('sd', sdimg)"></image>
+    </div>
+    <!-- 动画期间预解码新 SD，避免黑场后新图还没加载出来 -->
+    <image class="sd-preload" src="{{nextSd}}" if="{{nextSd}}"></image>
+    <image class="sd-preload" src="{{nextSd0}}" if="{{nextSd0}}"></image>
+
+    <!-- 对话框（结局时隐藏）
+         条件必须返回普通运算符比较：写成 "===" 时开头的冒号+等号会被模板解析成
+         标签左尖括号，表达式跑飞后对话框/名字/文字会一起消失且刷不回来 -->
+    <image class="board" src="board.png" onclick="nextPage" if="{{showBoard && !animHideBoard}}"></image>
+
+    <!-- 角色名（结局时隐藏） -->
+    <text class="character" style=" color: {{viewed ? readColor : unreadColor}}; font-weight: {{boldText ? 'bold' : 'normal'}};" if="{{showBoard && !animHideBoard}}">{{displayCharacter}}</text>
+
+    <!-- 文本内容（结局时隐藏） -->
+    <scroll id="Scroll" class="scroll2" onclick="nextPage" scroll-y="{{true}}" bounces="{{true}}" if="{{!isEnding}}">
+      <text class="contect"
+        style="color: {{viewed ? readColor : unreadColor}}; font-size: {{currentTextFontSize}}px; font-weight: {{boldText ? 'bold' : 'normal'}};"
+        if="{{showText}}">
+        {{displayText}}
+      </text>
+    </scroll>
+    
+    <!-- ANOTHER VIEW 标记：原作 bar1/bar2 字幕条的替代，作为页面内容与 SD/立绘/CG/背景同帧切换；
+         控制中心打开时隐藏（菜单遮挡），结局时随画面一起被覆盖（不特殊处理）。
+         方案 A：黑色 20% 阴影（右下偏移 1px）+ 不透明白字；无 wrap，直接相对 .page 定位 -->
+    <text class="avtag-shadow" if="{{avTag && !contrlcenterShow}}">anotherview</text>
+    <text class="avtag-text" if="{{avTag && !contrlcenterShow}}">anotherview</text>
+
+    <!-- 黑色遮罩层（用于背景切换动画） -->
+    <div class="background-mask" style="background-color: {{maskColor}};" if="{{isAnimating}}"></div>
+    
+    <!-- 闪光弹白色遮罩层（最高优先级） -->
+    <div class="flashbang-mask" if="{{showFlashbang}}" onclick="nextPage" style="opacity: {{flashbangOpacity}};"></div>
+      
+    <!-- 控制按钮（结局时隐藏） -->
+    <div class="skip-btn2" if="{{isAutoing && !contrlcenterShow && !isAnimating && !isEnding}}" onclick="stopAutoplay">
+      <text>停止自动播放</text>
+    </div>
+    <div class="skip-btn3" if="{{isGoing && !contrlcenterShow && !isAnimating && !isEnding}}" onclick="stopQuickGo">
+      <text>停止快进</text>
+    </div>
+    <div class="skip-btn4" if="{{isBacking && !contrlcenterShow && !isAnimating && !isEnding}}" onclick="stopQuickBack">
+      <text>停止快退</text>
+    </div>
+    
+    <!-- 选择选项（结局时隐藏） -->
+    <div class="choose" if="{{choose && showBoard && !isAnimating}}">
+      <text class="choosetext" onclick="choose1c" if="{{choose1Visible}}" style="color: {{choose1Color}};">{{choose1}}</text>
+      <text class="choosetext" onclick="choose2c" if="{{choose2Visible}}" style="color: {{choose2Color}};">{{choose2}}</text>
+      <text class="choosetext" onclick="choose3c" if="{{choose3Visible}}" style="color: {{choose3Color}};">{{choose3}}</text>
+      <text class="choosetext" onclick="choose4c" if="{{choose4Visible}}" style="color: {{choose4Color}};">{{choose4}}</text>
+      <!-- 第五个选项 -->
+      <text class="choosetext" onclick="choose5c" if="{{choose5Visible}}" style="color: {{choose5Color}};">{{choose5}}</text>
+    </div>
+    
+    <!-- 控制中心（结局时隐藏） -->
+    <div class="page1" if="{{contrlcenterShow && !isEnding}}" onswipe="controlCenterSwipe">
+      <scroll id="mainScroll" class="scroll" scroll-y="{{true}}" bounces="{{true}}">
+        <text class="load2">{{nowTime}} | {{readProgress}}</text>
+        <text class="load" onclick="hidecontrlcenter">返回</text>
+        <text class="load" onclick="saveconShow">保存</text>
+        <text class="load" onclick="loadconShow">加载</text>
+        <text class="load" onclick="quickSave">快速存档</text>
+        <text class="load" onclick="loadStart(1)">快速读档</text>
+        <text class="load" onclick="indexRoute">返回主页</text>
+        <text class="load" onclick="settingsRoute">设置</text>
+        <text class="load" onclick="lctRoute">流程图</text>
+        <text class="load" onclick="autoplay" if="{{isBacking === false && isGoing === false}}">{{isAutoing ? '停止自动播放' : '自动播放'}}</text>
+        <text class="load" onclick="quickgo" if="{{isBacking === false && isAutoing === false}}">{{isGoing ? '停止快进' : '快进'}}</text>
+        <text class="load" onclick="quickback" if="{{isAutoing === false && isGoing === false}}">{{isBacking ? '停止快退' : '快退'}}</text>
+        <text class="load2"></text>
+      </scroll>
+    </div>
+
+    <!-- 读档页面 -->
+    <div class="page1" if="{{loadShow && !isAnimating && !isEnding}}" onswipe="loadSaveSwipe">
+      <text class="load3" onclick="loadconShow">点击跳转至对应页面</text>
+      <scroll id="loadScroll" class="scroll" scroll-y="{{true}}" bounces="{{true}}">
+        <div class="save-item" for="{{(index, item) in saveSlots}}" onclick="loadSlot(index + 1)">
+          <text class="load">存档{{index + 1}}: {{item.text}}</text>
+        </div>
+        <text class="load2"></text>
+      </scroll>
+    </div>
+
+    <!-- 存档页面 -->
+    <div class="page1" if="{{saveShow && !isAnimating && !isEnding}}" onswipe="loadSaveSwipe">
+      <text class="load3" onclick="saveconShow">长按删除存档位</text>
+      <scroll id="saveScroll" class="scroll" scroll-y="{{true}}" bounces="{{true}}">
+        <div class="save-item" for="{{(index, item) in saveSlots}}">
+          <text class="load" onlongpress="deleteSlot(index + 1)" onclick="saveToSlot(index + 1)">存档{{index + 1}}: {{item.text}}</text>
+        </div>
+        <div class="save-add" onclick="addSaveSlot">
+          <text class="load">[ + 添加存档位 ]</text>
+        </div>
+        <text class="load2"></text>
+      </scroll>
+    </div>
+
+    <!-- 结局画面覆盖层 -->
+    <div class="end-overlay" if="{{isEnding && endAnimationDone}}" onclick="endClickReturn">
+      <text class="end-text">{{endText}}</text>
+    </div>
+
+    <!-- 页面切换遮罩（fx 风格横向布帘） -->
+    <div class="page-transition-mask" if="{{maskVisible}}" style="left: {{maskX}}px;">
+</div>
+  </div>
+</template>
+
+<script>
+import prompt from '@system.prompt'
+import brightness from '@system.brightness'
+import storage from '@system.storage'
+import vibrator from '@system.vibrator'
+import GameEngine from './gameEngine.js'
+import file from '@system.file'
+import { initMask, enterPage, afterMask, goPage, replaceRoot, resetNav } from '../../common/nav.js'
+import createBranchConfig from './branchConfig.js'
+import TimerRegistry from './timerRegistry.js'
+import { resolveCharacterSprite } from './character.js'
+import { FRAME60_KEY, getFrameInterval, setFrame60 } from '../../common/frameRate.js'
+import { readSaveSlots, writeSaveSlots } from '../../common/saveSlots.js'
+import { punctuationBeats, buildTypewriterSchedule, computeAutoPlayDelay as calcAutoPlayDelay } from './textTiming.js'
+
+// 时长固定，帧率只影响每秒刷新多少次，不影响速度
+const ANIMATION_HALF_MS = 300
+const ANIMATION_BLACK_HOLD_MS = 20   // 纯黑至少停留 20ms，保证渲染器真的画出全黑帧
+const ANIMATION_TOTAL_MS = 600
+const FLASHBANG_MS = 400
+
+export default {
+  data: {
+    maskVisible: false,
+    maskX: 0,
+    unreadColor: '#ffffff',
+    readColor: '#e6a0ff',   // 与设置页“已读颜色”第一项一致，保证绿点能对上
+    currentTextFontSize: 22,
+    boldText: false,
+    pageShow: true,
+    // 对话框/名字/文字是否显示（派生字段）。hideText 手动隐藏文字，
+    // 背景切换动画与闪光期间也要隐藏，统一在这里合成，模板只读 booleans
+    showBoard: true,
+    showText: true,
+    hideText: false,
+    viewed:false,
+    readProgress: 1, 
+    // 存档数据
+    saveSlots: [
+      { id: 1, text: "空", progress: 1 },
+      { id: 2, text: "空", progress: 1 },
+      { id: 3, text: "空", progress: 1 },
+      { id: 4, text: "空", progress: 1 },
+      { id: 5, text: "空", progress: 1 }
+    ],
+    
+    loadShow: false, 
+    saveShow: false, 
+    contrlcenterShow: false,
+    
+    // 图片资源
+    currentBackground: "/common/bg/black.jpg",
+    nextBackground: "",
+    showNextBackground: false,
+    characterimg: "",
+    cgimg: "",
+    nextCg: "",
+    showNextCg: false,
+    sdimg: "",
+    sd0img: "",
+    nextSd: "",
+    nextSd0: "",
+    cgimgF: "",
+    avTag: false,  // ANOTHER VIEW 字幕条（原作 bar1/bar2），左上角文字标记
+    nextCgImg: "",
+    // 下一句资源预加载：绑定到 1px 透明图，只让图片进缓存，不参与显示
+    // 表情差分实时拼装
+    // characterEpoch：每次换立绘/表情都自增，作为两个 <image> 的 if 条件，
+    // 让框架销毁旧元素、新建元素，强制按新 src 重新取图
+    characterEpoch: 0,
+    bodyEpoch: 0,
+    faceEpoch: 0,
+    faceimg: "",
+    facex: 0, facey: 0, facew: 0, faceh: 0,
+    facePixelW: 1,
+    facePixelH: 1,
+    bodyW: 100,
+    bodyH: 480,
+    bodyPixelW: 100,
+    bodyPixelH: 480,
+    bodyLeft: 0,
+    bodyTop: 60,
+
+    // 缩放类名（立绘不再用 transform 缩放：见 character.js 的定位约定）
+    currentBackgroundScaleClass: 'bg-scale-1',
+    nextBackgroundScaleClass: '',
+    
+    // 游戏引擎
+    displayCharacter: " ",
+    displayText: "......加载中......",
+    
+    // 播放控制
+    isAutoing:false,
+    
+    // 选择系统（扩展为5个选项）
+    choose1:"选项一",
+    choose2:"选项二",
+    choose3:"选项三",
+    choose4:"选项四",
+    choose5:"选项五",
+    choose1Visible: true,
+    choose2Visible: true,
+    choose3Visible: true,
+    choose4Visible: true,
+    choose5Visible: true,
+    choose:false,
+    
+    // 时间显示
+    nowTime: "00:00",
+    
+    // 快进快退
+    isGoing: false,
+    isBacking: false,
+    
+    // 背景切换动画相关
+    isAnimating: false,
+    animHideBoard: false,
+    maskColor: "rgba(0, 0, 0, 0.0)",
+
+    // 选择选项颜色（扩展第五个）
+    choose1Color: '#ffffff',
+    choose2Color: '#ffffff',
+    choose3Color: '#ffffff',
+    choose4Color: '#ffffff',
+    choose5Color: '#ffffff',
+
+    // 结局相关状态
+    isEnding: false,
+    endText: "",
+    endAnimationDone: false,
+
+    // 闪光弹相关数据
+    showFlashbang: false,            // 是否显示闪光弹白色遮罩
+    flashbangOpacity: 1.0,           // 遮罩当前透明度
+  },
+  
+  // 解析文本字体大小（带缓存）
+  parseTextFontSize(text, fs = 100) {
+    if (!text) return { fontSize: this.fontSize, text: "" };
+    // 剧本字号：%NN / %NN; 为百分比（50~200），在设置字号基础上缩放。
+    // 标记本身必须从显示文本中删除。
+    const cleaned = String(text).replace(/%\d+;?/g, '');
+    const pct = Number(fs);
+    const ratio = Number.isFinite(pct) && pct > 0 ? pct / 100 : 1;
+    const size = Math.max(12, Math.min(48, Math.round(this.fontSize * ratio)));
+    return { fontSize: size, text: cleaned };
+  },
+  
+  // 立绘缩放（剧本 cs）目前不启用：立绘尺寸统一由文件真实像素决定。
+  // 若以后要恢复，必须改 bodyPixelW/H 和表情的落点框，不能叠加 transform，
+  // 否则 transform 会连同绘制位置一起缩放，导致立绘整体偏移、冲出容器。
+  getBackgroundScaleClass(z, blur) {
+    // blur 页：放大背景模拟模糊；与普通缩放互斥，避免两个 transform 类互相覆盖
+    if (blur) return 'bg-scale-blur';
+    if (z === 2) return 'bg-scale-11';
+    return 'bg-scale-1';
+  },
+  
+  updateImageIfNeeded(target, newSrc) {
+    if (this[target] !== newSrc) {
+      this[target] = newSrc;
+      return true;
+    }
+    return false;
+  },
+
+  // 非图片字段也用同一套“值没变就不写”的规则，减少模板 diff
+  updateFieldIfChanged(target, value) {
+    if (this[target] !== value) {
+      this[target] = value;
+      return true;
+    }
+    return false;
+  },
+
+  // 同一页反复判定已读时避免无意义的响应式更新
+  setViewed(value) {
+    const viewed = value === true;
+    if (this.viewed !== viewed) this.viewed = viewed;
+  },
+
+  // 图片加载失败时清空对应图层，避免破图/闪屏
+  onImageError(type, url) {
+    switch (type) {
+      case 'background':
+        if (this.currentBackground === url) this.currentBackground = '';
+        break;
+      case 'nextBackground':
+        if (this.nextBackground === url) { this.nextBackground = ''; this.showNextBackground = false; }
+        break;
+      case 'cg':
+        if (this.cgimg === url) this.cgimg = '';
+        break;
+      case 'nextCg':
+        if (this.nextCg === url) { this.nextCg = ''; this.showNextCg = false; }
+        break;
+      case 'character':
+        if (this.characterimg === url) this.characterimg = '';
+        break;
+      case 'sd':
+        if (this.sdimg === url) this.sdimg = '';
+        break;
+      case 'sd0':
+        if (this.sd0img === url) this.sd0img = '';
+        break;
+      case 'cgimg':
+        if (this.cgimgF === url) this.cgimgF = '';
+        break;
+      case 'face':
+        if (this.faceimg === url) this.faceimg = '';
+        break;
+      default: break;
+    }
+  },
+
+  // 清理闪光弹效果（离开页面时兜底）
+  cleanupFlashbang() {
+    this.timers.clear('flashbang');
+    if (this.showFlashbang) this.showFlashbang = false;
+    this.isFlashActive = false;
+  },
+  
+  // ---------- 已读块管理 ----------
+  getBlockIndex(pageId) { return Math.floor((pageId - 1) / this.blockSize); },
+  getBlockOffset(pageId) { return (pageId - 1) % this.blockSize; },
+  shouldSaveBlock(blockIndex, offset) { return offset <= this.saveThreshold || offset >= this.blockSize - this.saveThreshold; },
+  async loadBlock(blockIndex) {
+    if (this.readBlocks[blockIndex]) return true;
+    return new Promise((resolve) => {
+      storage.get({ key: `readBlock_${blockIndex}`, success: (data) => {
+          try {
+            if (data) this.readBlocks[blockIndex] = JSON.parse(data);
+            else this.readBlocks[blockIndex] = new Array(this.blockSize).fill(false);
+            resolve(true);
+          } catch(e) { this.readBlocks[blockIndex] = new Array(this.blockSize).fill(false); resolve(true); }
+        }, fail: () => { this.readBlocks[blockIndex] = new Array(this.blockSize).fill(false); resolve(true); }
+      });
+    });
+  },
+  markBlockForSave(blockIndex) {
+    if (!this.readBlocks[blockIndex]) return;
+    this.pendingSaves[blockIndex] = [...this.readBlocks[blockIndex]];
+  },
+  async savePendingBlocks() {
+    const pendingBlocks = Object.keys(this.pendingSaves);
+    if (pendingBlocks.length === 0) return;
+    const savePromises = [];
+    for (const blockIndex of pendingBlocks) {
+      const blockKey = `readBlock_${blockIndex}`;
+      const blockData = this.pendingSaves[blockIndex];
+      const promise = new Promise((resolve) => {
+        storage.set({ key: blockKey, value: JSON.stringify(blockData), success: () => { delete this.pendingSaves[blockIndex]; resolve(true); }, fail: () => resolve(false) });
+      });
+      savePromises.push(promise);
+    }
+    await Promise.all(savePromises);
+  },
+  async saveOnBlockTransition(newPageId) {
+    this.updateProgressSignals(newPageId);
+    const newBlockIndex = this.getBlockIndex(newPageId);
+    const currentBlockIndex = this.currentBlockIndex;
+    if (newBlockIndex !== currentBlockIndex && this.readBlocks[currentBlockIndex]) {
+      this.markBlockForSave(currentBlockIndex);
+      await this.savePendingBlocks();
+    }
+    this.currentBlockIndex = newBlockIndex;
+  },
+  async preloadAdjacentBlocks(currentPageId) {
+    const currentBlock = this.getBlockIndex(currentPageId);
+    const offset = this.getBlockOffset(currentPageId);
+    if (offset >= this.blockSize - this.preloadDistance) {
+      const nextBlock = currentBlock + 1;
+      if (!this.readBlocks[nextBlock]) this.loadBlock(nextBlock);
+    }
+    if (offset <= this.preloadDistance && currentBlock > 0) {
+      const prevBlock = currentBlock - 1;
+      if (!this.readBlocks[prevBlock]) this.loadBlock(prevBlock);
+    }
+  },
+  smartCleanBlocks(currentPageId) {
+    const currentBlock = this.getBlockIndex(currentPageId);
+    const blocksToKeep = [currentBlock, currentBlock - 1, currentBlock + 1];
+    Object.keys(this.readBlocks).forEach(blockIndex => {
+      const index = parseInt(blockIndex);
+      if (!blocksToKeep.includes(index)) delete this.readBlocks[blockIndex];
+    });
+  },
+  async markPageAsRead(progressId) {
+    if (!progressId) return;
+    const blockIndex = this.getBlockIndex(progressId);
+    const offset = this.getBlockOffset(progressId);
+    if (!this.readBlocks[blockIndex]) await this.loadBlock(blockIndex);
+    if (!this.readBlocks[blockIndex][offset]) {
+      this.readBlocks[blockIndex][offset] = true;
+      if (this.shouldSaveBlock(blockIndex, offset)) this.markBlockForSave(blockIndex);
+      this.preloadAdjacentBlocks(progressId);
+      if (offset >= this.preloadDistance && offset <= this.blockSize - this.preloadDistance) this.smartCleanBlocks(progressId);
+    }
+  },
+  async isPageRead(progressId) {
+    if (!progressId) return false;
+    const blockIndex = this.getBlockIndex(progressId);
+    const offset = this.getBlockOffset(progressId);
+    // 已读状态只管文字颜色，绝不能 await storage：
+    // 之前没加载的块（如自动存档跨块、快进到新块）在这里会异步读盘，
+    // 此时页面可能已经翻走，等盘回来再 setViewed 会把“已读”颜色写到别的页上
+    const block = this.readBlocks[blockIndex];
+    if (!block) {
+      this.loadBlock(blockIndex);
+      return false;
+    }
+    return block[offset] === true;
+  },
+  async loadReadPages() {
+    // 只加载当前块；上一块改为懒惰加载（preloadAdjacentBlocks 在接近块边界时读），
+    // 减少进入剧情时的一次 storage 读盘（每块 500 个已读 bool）。
+    return new Promise((resolve) => {
+      const currentBlock = this.getBlockIndex(this.readProgress);
+      this.currentBlockIndex = currentBlock;
+      this.loadBlock(currentBlock).then(() => resolve()).catch(() => resolve());
+    });
+  },
+  
+  // ---------- 辅助功能 ----------
+  setKeepScreenOn(enabled) {
+    try {
+      brightness.setKeepScreenOn({ keepScreenOn: enabled });
+    } catch (e) {
+      console.warn('屏幕常亮设置失败（不影响游戏）:', e);
+    }
+  },
+  updateTime() {
+    const date = new Date();
+    let hours = date.getHours();
+    let minutes = date.getMinutes();
+    hours = hours < 10 ? '0' + hours : hours;
+    minutes = minutes < 10 ? '0' + minutes : minutes;
+    this.nowTime = `${hours}:${minutes}`;
+  },
+  // 特殊跳转检查（next方向使用noNextPages，back方向使用noBackPages）
+  checkSpecialJump(progressId, direction) {
+    if (direction === 'next' && this.branchConfig.noNextPages[progressId]) {
+      return this.branchConfig.noNextPages[progressId];
+    }
+    if (direction === 'back') {
+      if (this.branchConfig.noBackPages[progressId]) {
+        return this.branchConfig.noBackPages[progressId];
+      }
+    }
+    return null;
+  },
+  // 检查是否属于 hiddenPages，若是则执行映射函数，否则返回原ID
+  checkHiddenPage(progressId) {
+    const idStr = progressId.toString();
+    if (this.branchConfig.hiddenPages && this.branchConfig.hiddenPages[idStr]) {
+      const fn = this.branchConfig.hiddenPages[idStr];
+      try {
+        const mapped = fn(this.branchConfig.choices || {});
+        const num = Number(mapped);
+        return Number.isFinite(num) && !Number.isNaN(num) ? num : progressId;
+      } catch (err) { return progressId; }
+    }
+    return progressId;
+  },
+  checkEndPage(progressId) {
+    return this.branchConfig.end[progressId] || null;
+  },
+  recordChoice(choicePageId, choiceValue) {
+    this.branchConfig.choices[choicePageId] = choiceValue;
+    this.branchConfig.choices.__lastSig = choicePageId + '|' + choiceValue;
+    storage.set({ key: 'branchChoices', value: JSON.stringify(this.branchConfig.choices) });
+  },
+  // 记录“当前在走哪条路线”和“最近一次选项”：千恋的路线 flag 由 TJS 流程设置，
+  // 剧本里查不到，只能按经过的剧本段（branchConfig.routeStarts）推断；
+  // f.sel_flag == N 则靠“最近一次选项”（choice.__lastSig）。
+  // 缓存排序后的 routeStarts / choicePages，避免每页循环重建
+  _signalsCache() {
+    const bc = this.branchConfig;
+    if (!this._sigCache || this._sigCache.bc !== bc) {
+      const starts = (bc.routeStarts || []).slice().sort((a, b) => a.page - b.page);
+      const selPages = (bc.choicePages || []).slice().sort((a, b) => a - b);
+      this._sigCache = { bc, starts, selPages };
+    }
+    return this._sigCache;
+  },
+  updateProgressSignals(pageId) {
+    const bc = this.branchConfig;
+    const c = bc.choices || (bc.choices = {});
+    const cache = this._signalsCache();
+    // routeStarts 有序：二分找最后一个 page <= pageId
+    let lo = 0, hi = cache.starts.length - 1, cur = null;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (cache.starts[mid].page <= pageId) { cur = cache.starts[mid].route; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    if (c.__activeRoute !== cur) c.__activeRoute = cur;
+    // choicePages 有序：二分找最后一个 <= pageId
+    lo = 0; hi = cache.selPages.length - 1; let lastPage = null;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (cache.selPages[mid] <= pageId) { lastPage = cache.selPages[mid]; lo = mid + 1; }
+      else hi = mid - 1;
+    }
+    let lastSel = null;
+    if (lastPage != null && c[lastPage] != null) lastSel = lastPage + '|' + c[lastPage];
+    if (c.__lastSig !== lastSel) c.__lastSig = lastSel;
+  },
+
+  // ---------- 动画方法 ----------
+  // 闪光弹动画：白色遮罩直接 100% → 同时切换目标页 → 淡出到 0% → 显示文字
+  startFlashAnimation(next, progressId) {
+    if (this.isAnimating) this.forceFinishAnimation();
+    this.animationNext = next;
+    this.animatingProgressId = progressId;
+    this.isAnimating = true;
+    this.nextSd = '';
+    this.nextSd0 = '';
+    this.nextCgImg = '';
+    this.animationSwapped = true;
+    this.animHideBoard = true;
+    this.updateFieldIfChanged('currentTextFontSize', next.fontSize);
+    // 无淡入：立即全白，并在全白瞬间切换页面内容
+    this.showFlashbang = true;
+    this.flashbangOpacity = 1;
+    this.isFlashActive = true;
+    this.commitNextPage();
+    this.setHideText(true);
+    this.flashStartAt = Date.now();
+    this.playFlashAnimation();
+  },
+  playFlashAnimation() {
+    if (!this.isFlashActive) return;
+    this.timers.clear('flashbang');
+    const elapsed = Math.max(0, Date.now() - this.flashStartAt);
+    const k = Math.min(1, elapsed / FLASHBANG_MS);
+    this.flashbangOpacity = 1 - k;
+    if (k >= 1) {
+      this.showFlashbang = false;
+      this.flashbangOpacity = 0;
+      this.isFlashActive = false;
+      this.finishAnimation();
+      return;
+    }
+    this.timers.setTimeout('flashbang', () => this.playFlashAnimation(), getFrameInterval());
+  },
+  startBackgroundAnimation(next, progressId) {
+    // 上一次动画还没收尾就来了新页：先按“已完成”落定，避免状态错乱
+    if (this.isAnimating) this.forceFinishAnimation();
+    this.animationNext = next;
+    this.isAnimating = true;
+    this.animationStartAt = Date.now();
+    this.animationSwapped = false;
+    this.nextSd = next.sd || '';
+    this.nextSd0 = next.sd0 || '';
+    this.nextCgImg = next.cgimg || '';
+    this.animationBlackShown = false;
+    this.animationBlackAt = 0;
+    this.animationSwapAt = 0;
+    this.animHideBoard = false;
+    this.animatingProgressId = progressId;
+    this.animationChoiceScript = null;
+    this.animationChoiceProgressId = null;
+    this.playAnimation();
+  },
+  // 透明度遮罩动画：亮 → 黑 → 换页 → 亮
+  //   前半段：旧页面保持显示，遮罩由透明渐到全黑；
+  //   全黑瞬间：切到新页面的背景/立绘/cg/sd，隐藏对话框与文字；
+  //   后半段：新页面从全黑渐亮，结束时显示 board、文本、选项、说话人并开始打字机。
+  playAnimation() {
+    if (!this.isAnimating) return;
+    this.timers.clear('animation');
+    const now = Date.now();
+    const elapsed = Math.max(0, now - this.animationStartAt);
+    if (!this.animationSwapped) {
+      if (elapsed < ANIMATION_HALF_MS) {
+        // 前半段：旧页面完全不动，只把遮罩从透明渐到全黑。
+        const k = elapsed / ANIMATION_HALF_MS;
+        this.maskColor = `rgba(0, 0, 0, ${k.toFixed(2)})`;
+      } else if (!this.animationBlackShown) {
+        // 到达全黑：先停在纯黑，不切页。
+        this.animationBlackShown = true;
+        this.animationBlackAt = now;
+        this.maskColor = 'rgba(0, 0, 0, 1)';
+      } else if (now - this.animationBlackAt < ANIMATION_BLACK_HOLD_MS) {
+        // 纯黑保持阶段：渲染器至少画出一帧 100% 黑。
+        this.maskColor = 'rgba(0, 0, 0, 1)';
+      } else {
+        // 纯黑已经稳定显示，才落定目标页；本帧仍保持纯黑。
+        this.animationSwapped = true;
+        this.animationSwapAt = Date.now();
+        this.commitNextPage();
+        this.setHideText(true);
+        this.animHideBoard = true;
+        this.maskColor = 'rgba(0, 0, 0, 1)';
+      }
+    } else {
+      const fadeElapsed = Math.max(0, Date.now() - (this.animationSwapAt || this.animationStartAt + ANIMATION_HALF_MS));
+      if (fadeElapsed >= ANIMATION_HALF_MS) {
+        this.finishAnimation();
+        return;
+      }
+      const k = fadeElapsed / ANIMATION_HALF_MS;
+      this.maskColor = `rgba(0, 0, 0, ${(1 - k).toFixed(2)})`;
+    }
+    this.timers.setTimeout('animation', () => this.playAnimation(), getFrameInterval());
+  },
+  // 把动画目标页面的图层落到当前图层（0% 时刻或强制结束时调用）
+  commitNextPage() {
+    const n = this.animationNext;
+    if (!n) return;
+    if (n.background) this.currentBackground = n.background;
+    // 背景没变（继承上一页）时也要更新缩放类，否则 blur 页切换不会生效
+    this.currentBackgroundScaleClass = n.scaleClass || 'bg-scale-1';
+    this.cgimg = n.cg || '';
+    if (this.sdimg !== (n.sd || '')) this.sdimg = n.sd || '';
+    if (this.sd0img !== (n.sd0 || '')) this.sd0img = n.sd0 || '';
+    if (this.cgimgF !== (n.cgimg || '')) this.cgimgF = n.cgimg || '';
+    this.avTag = !!n.av;
+    if (n.sprite) {
+      this.setSprite(n.sprite);
+      this.lastCharacterRef = n.characterRef;
+      this.lastCharacterZoom = n.zoom || 100;
+    } else {
+      this.lastCharacterRef = '';
+      this.lastCharacterZoom = 100;
+      this.clearSprite();
+    }
+    this.character = n.speaker;
+    this.contect = n.text;
+    if (n.fontSize !== undefined) this.updateFieldIfChanged('currentTextFontSize', n.fontSize);
+    if (this.animationChoiceScript) {
+      this.setChoiceData(this.animationChoiceScript, this.animationChoiceProgressId);
+      this.animationChoiceScript = null;
+      this.animationChoiceProgressId = null;
+    }
+    this.updateFieldIfChanged('displayCharacter', this.character);
+    this.displayText = '';
+  },
+  // 立即完成动画：落定到动画目标页并显示 board/文本（动画中回退时用）
+  finishAnimationNow() {
+    if (!this.isAnimating) return;
+    if (!this.animationSwapped) {
+      this.animationSwapped = true;
+      this.commitNextPage();
+    }
+    this.finishAnimation();
+  },
+  // 强制结束（动画期间发生跳页/快进）：只落定到目标页，不启动打字机
+  forceFinishAnimation() {
+    if (!this.isAnimating) return;
+    if (!this.animationSwapped) {
+      this.animationSwapped = true;
+      this.commitNextPage();
+    }
+    this.timers.clear('animation');
+    this.timers.clear('flashbang');
+    this.isAnimating = false;
+    this.animationSwapped = false;
+    this.animationBlackShown = false;
+    this.animationBlackAt = 0;
+    this.animationSwapAt = 0;
+    this.animHideBoard = false;
+    this.animationNext = null;
+    this.nextSd = '';
+    this.nextSd0 = '';
+    this.nextCgImg = '';
+    this.animationChoiceScript = null;
+    this.animationChoiceProgressId = null;
+    this.maskColor = 'rgba(0, 0, 0, 0.0)';
+    this.showFlashbang = false;
+    this.flashbangOpacity = 0;
+    this.isFlashActive = false;
+    this.setHideText(false);
+  },
+finishAnimation() {
+  this.timers.clear('animation');
+  this.isAnimating = false;
+  this.animationSwapped = false;
+  this.animationBlackShown = false;
+  this.animationBlackAt = 0;
+  this.animationSwapAt = 0;
+  this.animHideBoard = false;
+  this.animationNext = null;
+  this.nextSd = '';
+  this.nextSd0 = '';
+  this.nextCgImg = '';
+  this.animationChoiceScript = null;
+  this.animationChoiceProgressId = null;
+  this.maskColor = "rgba(0, 0, 0, 0.0)";
+  this.setHideText(false);
+
+  if (this.isEnding) {
+    this.endAnimationDone = true;
+  } else {
+    if (this.animatingProgressId) {
+      this.isPageRead(this.animatingProgressId).then(viewed => this.setViewed(viewed)).catch(() => this.setViewed(false));
+      this.animatingProgressId = null;
+    }
+    this.startTypewriter();
+  }
+},
+  
+  // ---------- 快进快退 ----------
+  quickgo() { this.isGoing ? this.stopQuickGo() : this.startQuickGo(); this.contrlcenterShow = false; },
+  startQuickGo() {
+    this.toTop();
+    this.stopAutoplay();
+    this.stopQuickBack();
+    if (this.isAnimating) this.finishAnimation();
+    this.isGoing = true;
+    this.quickNavigationCache = {};
+    this.quickNavigationQueue = [];
+    this.quickSpeed = 50;
+    this._quickStuckCount = 0;
+    this._quickStartAt = Date.now();
+    this.scheduleNextQuickPage();
+  },
+  stopQuickGo() { this.isGoing = false; this.timers.clear('quickGo'); },
+  scheduleNextQuickPage() { if (!this.isGoing) return; this.timers.setTimeout('quickGo', () => { if (this.isGoing) this.nextQuickPage(); }, this.quickSpeed); },
+  async nextQuickPage() {
+    if (!this.isGoing) return;
+    // 上一次加载还没结束时不推进 readProgress，避免跳页/状态错位
+    if (this.isLoadingScript) { this.scheduleNextQuickPage(); return; }
+    const before = this.readProgress;
+    try {
+      if (this.isTyping) {
+        if (this.skipOnlyRead && !await this.isPageRead(this.readProgress)) { this.stopQuickGo(); return; }
+        this.skipTyping();
+      }
+      if (!this.skipOnlyRead) await this.markPageAsRead(this.readProgress);
+      const endText = this.checkEndPage(this.readProgress);
+      if (endText) {
+        this.triggerEndSequence(endText);
+        return;
+      }
+      const hiddenJump = this.checkHiddenPage(this.readProgress);
+      if (hiddenJump !== this.readProgress) {
+        this.readProgress = hiddenJump;
+        await this.saveOnBlockTransition(this.readProgress);
+        await this.loadQuickPage(this.readProgress);
+        this.afterQuickTick(before);
+        return;
+      }
+      const specialJump = this.checkSpecialJump(this.readProgress, 'next');
+      if (specialJump != null) {
+        this.readProgress = specialJump;
+        await this.saveOnBlockTransition(this.readProgress);
+        await this.loadQuickPage(this.readProgress);
+        this.afterQuickTick(before);
+        return;
+      }
+      if (!this.choose) {
+        this.readProgress++;
+        if (this.skipOnlyRead && !await this.isPageRead(this.readProgress)) { this.stopQuickGo(); return; }
+        await this.saveOnBlockTransition(this.readProgress);
+        await this.loadQuickPage(this.readProgress);
+        this.afterQuickTick(before);
+      } else {
+        this.stopQuickGo();
+      }
+    } catch (error) {
+      console.error('快进失败:', error);
+      this.stopQuickGo();
+      prompt.showToast({ message: '快进已停止', duration: 1200 });
+    }
+  },
+  afterQuickTick(before) {
+    if (!this.isGoing) return;
+    if (this.readProgress === before) {
+      this._quickStuckCount = (this._quickStuckCount || 0) + 1;
+      if (this._quickStuckCount >= 3) {
+        this.stopQuickGo();
+        prompt.showToast({ message: '快进已停止', duration: 1200 });
+        return;
+      }
+    } else {
+      this._quickStuckCount = 0;
+    }
+    this.scheduleNextQuickPage();
+  },
+  quickback() { this.isBacking ? this.stopQuickBack() : this.startQuickBack(); this.contrlcenterShow = false; },
+  startQuickBack() {
+    this.toTop();
+    this.stopAutoplay();
+    this.stopQuickGo();
+    this.timers.clear('typewriter');
+    this.timers.clear('flashbangDelay');
+    // 先收尾未完成的背景切换动画，否则快退时 isAnimating 一直为真、画面停在遮罩上
+    if (this.isAnimating) this.finishAnimation();
+    this.isTyping = false;
+    this.isBacking = true;
+    this.quickNavigationCache = {};
+    this.quickNavigationQueue = [];
+    this.quickSpeed = 50;
+    this._quickStuckCount = 0;
+    this._quickStartAt = Date.now();
+    this.scheduleLastQuickPage();
+  },
+  stopQuickBack() { this.isBacking = false; this.timers.clear('quickBack'); },
+  scheduleLastQuickPage() { if (!this.isBacking) return; this.timers.setTimeout('quickBack', () => { if (this.isBacking) this.lastQuickPage(); }, this.quickSpeed); },
+  async lastQuickPage() {
+    if (!this.isBacking) return;
+    if (this.isLoadingScript) { this.scheduleLastQuickPage(); return; }
+    const before = this.readProgress;
+    try {
+      const specialJump = this.checkSpecialJump(this.readProgress, 'back');
+      if (specialJump != null) {
+        if (specialJump === this.readProgress) {
+          // noBackPages 自环/回退阻断点：继续快退会原地无限刷新，直接停止
+          this.stopQuickBack();
+          return;
+        }
+        this.readProgress = specialJump;
+        await this.saveOnBlockTransition(this.readProgress);
+        await this.loadQuickPage(this.readProgress);
+        this.afterQuickBackTick(before);
+        return;
+      }
+      if (this.readProgress > 1) {
+        this.readProgress--;
+        await this.saveOnBlockTransition(this.readProgress);
+        await this.loadQuickPage(this.readProgress);
+        this.afterQuickBackTick(before);
+      } else {
+        this.stopQuickBack();
+      }
+    } catch (error) {
+      console.error('快退失败:', error);
+      this.stopQuickBack();
+      prompt.showToast({ message: '快退已停止', duration: 1200 });
+    }
+  },
+  afterQuickBackTick(before) {
+    if (!this.isBacking) return;
+    if (this.readProgress === before) {
+      this._quickStuckCount = (this._quickStuckCount || 0) + 1;
+      if (this._quickStuckCount >= 3) {
+        this.stopQuickBack();
+        prompt.showToast({ message: '快退已停止', duration: 1200 });
+        return;
+      }
+    } else {
+      this._quickStuckCount = 0;
+    }
+    this.scheduleLastQuickPage();
+  },
+  async loadQuickPage(progressId) {
+    if (this.isLoadingScript) return;
+    this.isLoadingScript = true;
+    try {
+      if (this.quickNavigationCache[progressId]) {
+        this.applyQuickPageScript(this.quickNavigationCache[progressId], progressId);
+        this.isLoadingScript = false;
+        return;
+      }
+      const endText = this.checkEndPage(progressId);
+      if (endText) {
+        this.triggerEndSequence(endText);
+        this.isLoadingScript = false;
+        return;
+      }
+      if (!this.gameEngine || !this.isGameEngineLoaded) {
+        this.gameEngine = new GameEngine();
+        const loadSuccess = await this.gameEngine.loadGameScript();
+        this.isGameEngineLoaded = loadSuccess;
+        if (!loadSuccess) { this.displayText = "脚本加载失败，请重新启动应用"; this.isLoadingScript = false; return; }
+      }
+      const script = await this.gameEngine.getScript(progressId);
+      if (script) {
+        this.cachePageScript(progressId, script);
+        this.applyQuickPageScript(script, progressId);
+      } else {
+        this.contect = "加载失败，请检查脚本文件";
+        this.displayText = this.contect;
+      }
+    } catch (error) {
+      this.contect = "加载页面失败";
+      this.displayText = this.contect;
+    }
+    finally { this.isLoadingScript = false; }
+  },
+  cachePageScript(progressId, script) {
+    const cacheKeys = Object.keys(this.quickNavigationCache);
+    if (cacheKeys.length >= this.quickCacheSize) {
+      const oldestKey = this.quickNavigationQueue.shift();
+      if (oldestKey) delete this.quickNavigationCache[oldestKey];
+    }
+    this.quickNavigationCache[progressId] = script;
+    const index = this.quickNavigationQueue.indexOf(progressId);
+    if (index > -1) this.quickNavigationQueue.splice(index, 1);
+    this.quickNavigationQueue.push(progressId);
+  },
+  applyQuickPageScript(script, progressId) {
+    // 快进/快退直接改页时，先停掉上一页还在跑的逐字定时器
+    this.timers.clear('typewriter');
+    // 中途被打断的背景切换动画强制结束到目标页（不启动打字机，避免快进时闪字）
+    if (this.isAnimating) this.forceFinishAnimation();
+    const backgroundScaleClass = this.getBackgroundScaleClass(100, script.blur);
+    this.updateImageIfNeeded('currentBackground', script.background || "", 'background');
+    this.updateFieldIfChanged('currentBackgroundScaleClass', backgroundScaleClass);
+    this.updateImageIfNeeded('cgimg', script.cg || "", 'cg');
+    // SD 图层同样需要更新，否则快进/快退经过 SD 页会残留上一张
+    this.nextSd = '';
+    this.nextSd0 = '';
+    this.nextCgImg = '';
+    this.avTag = !!script.av;
+    const newSd = script.sd || "";
+    if (this.sdimg !== newSd) this.sdimg = newSd;
+    const newSd0 = script.sd0 || "";
+    if (this.sd0img !== newSd0) this.sd0img = newSd0;
+    const newCgImg = script.cgimg || "";
+    if (this.cgimgF !== newCgImg) this.cgimgF = newCgImg;
+    // 直接应用立绘（实时拼装）
+    this.applyCharacter(script.character || "", false, script.cs);
+    this.updateImageIfNeeded('characterimg', this.characterimg, 'character');
+    this.character = script.speaker || "";
+    const parsed = this.parseTextFontSize(script.text || "", script.fs || 100);
+    this.contect = parsed.text;
+    this.updateFieldIfChanged('currentTextFontSize', parsed.fontSize);
+    this.setChoiceData(script, progressId);
+    this.isPageRead(progressId).then(viewed => this.setViewed(viewed)).catch(() => this.setViewed(false));
+    this.updateFieldIfChanged('displayCharacter', this.character);
+    this.displayText = this.contect;
+    this.isTyping = false;
+    if (this.choose) { this.stopQuickGo(); this.stopQuickBack(); }
+  },
+  
+  // ---------- 选择处理（扩展第五个） ----------
+  async choose1c(){ await this.markPageAsRead(this.readProgress); this.recordChoice(this.readProgress, 1); this.setChooseColors(this.readProgress); this.readProgress = this.choose1To; await this.saveOnBlockTransition(this.readProgress); this.loadPage(this.readProgress); },
+  async choose2c(){ await this.markPageAsRead(this.readProgress); this.recordChoice(this.readProgress, 2); this.setChooseColors(this.readProgress); this.readProgress = this.choose2To; await this.saveOnBlockTransition(this.readProgress); this.loadPage(this.readProgress); },
+  async choose3c(){ await this.markPageAsRead(this.readProgress); this.recordChoice(this.readProgress, 3); this.setChooseColors(this.readProgress); this.readProgress = this.choose3To; await this.saveOnBlockTransition(this.readProgress); this.loadPage(this.readProgress); },
+  async choose4c(){ await this.markPageAsRead(this.readProgress); this.recordChoice(this.readProgress, 4); this.setChooseColors(this.readProgress); this.readProgress = this.choose4To; await this.saveOnBlockTransition(this.readProgress); this.loadPage(this.readProgress); },
+  async choose5c(){ await this.markPageAsRead(this.readProgress); this.recordChoice(this.readProgress, 5); this.setChooseColors(this.readProgress); this.readProgress = this.choose5To; await this.saveOnBlockTransition(this.readProgress); this.loadPage(this.readProgress); },
+  
+  // ---------- 自动播放 ----------
+  autoplay(){ this.isAutoing ? this.stopAutoplay() : this.startAutoplay(); this.contrlcenterShow = false; },
+  startAutoplay() { this.stopQuickGo(); this.stopQuickBack(); this.isAutoing = true; if (this.isTyping) return; this.scheduleNextPage(); },
+  stopAutoplay(){ this.isAutoing = false; this.timers.clear('autoplay'); },
+  // 自动播放等待：句长 + 标点两个开关独立，具体规则在 textTiming.js
+  computeAutoPlayDelay(text) {
+    return calcAutoPlayDelay(this.autoPlayDelay, text, this.smartTiming, this.punctuationPause);
+  },
+  scheduleNextPage() { if (!this.isAutoing) return; this.timers.setTimeout('autoplay', () => { if (this.isAutoing) this.nextPage(); }, this.computeAutoPlayDelay(this.contect)); },
+  
+  // ---------- 页面生命周期 ----------
+  // 加载立绘实时拼装数据（身体+表情坐标）
+  loadCharacterData() {
+    return new Promise((resolve) => {
+      let attempt = 0;
+      const read = () => {
+        file.readText({
+          uri: '/common/char_data.txt',
+          success: (data) => {
+            try {
+              this.characterData = JSON.parse(typeof data === 'string' ? data : (data.text || '{}'));
+              console.log('立绘数据加载成功:', Object.keys(this.characterData).length, '角色');
+              // 加载完成后，若当前页有立绘则强制重新应用
+              if (this.lastCharacterRef) this.applyCharacter(this.lastCharacterRef, true, this.lastCharacterZoom);
+              resolve(true);
+            } catch (e) {
+              console.error('立绘数据解析失败:', e);
+              resolve(false);
+            }
+          },
+          fail: (err) => {
+            if (attempt < 2) { attempt++; setTimeout(read, 300); return; }
+            console.error('立绘数据加载失败:', err);
+            resolve(false);
+          }
+        });
+      };
+      read();
+    });
+  },
+  // 立绘解析缓存：连续页同一引用/缩放不重复计算
+  resolveSpriteCached(cField, cs) {
+    const zoom = Number(cs) > 0 ? Number(cs) : 100;
+    const key = zoom + '|' + cField;
+    // characterData 换了（重新加载）时整表失效
+    if (this._spriteMapData !== this.characterData) {
+      this._spriteMapData = this.characterData;
+      this._spriteMap = new Map();
+    }
+    const hit = this._spriteMap.get(key);
+    if (hit !== undefined) return hit;
+    const sprite = resolveCharacterSprite(this.characterData, cField, zoom);
+    this._spriteMap.set(key, sprite);
+    // 上限 200：超出时删最早的（简单按插入序，够用）
+    if (this._spriteMap.size > 200) {
+      const first = this._spriteMap.keys().next().value;
+      this._spriteMap.delete(first);
+    }
+    return sprite;
+  },
+  // 解析立绘引用 → 身体图 + 表情图（实时拼装）
+  // force: 立绘数据异步加载完成后强制重刷一次
+  applyCharacter(cField, force, zoomPercent) {
+    if (!cField) {
+      this.lastCharacterRef = '';
+      this.lastCharacterZoom = 100;
+      this.invalidateCharacter();
+      this.clearSprite();
+      return;
+    }
+    const zoom = Number(zoomPercent) > 0 ? Number(zoomPercent) : 100;
+    // 同一立绘引用 + 同一缩放不重复计算/赋值，快进时大量连续页可明显减少响应式更新
+    // （已换新元素但图片还没取到时也重设一次，防止元素被提前销毁后再也长不出来）
+    if (!force && cField === this.lastCharacterRef && zoom === this.lastCharacterZoom && this.characterimg && this._spriteEpoch === this.characterEpoch) return;
+    this.lastCharacterRef = cField;
+    this.lastCharacterZoom = zoom;
+    // char_data.txt 还没读完时先记住引用，加载完成后再重刷
+    if (!this.characterData) return;
+
+    const sprite = this.resolveSpriteCached(cField, zoom);
+    if (!sprite) {
+      this.lastCharacterRef = '';
+      this.invalidateCharacter();
+      this.clearSprite();
+      return;
+    }
+
+    this.setSprite(sprite);
+  },
+  // 表情更新后必须让图片重新请求一次：同一 src 的 <image> 不会重新解码，
+  // 只改 left/top/width/height 会得到一个尺寸仍是旧表情、位置已是新表情的错位图层。
+  // 换成带编号的新元素，旧元素直接复位（不读 data），避免和正显示的图层抢同一个节点。
+  invalidateCharacter() {
+    this.characterEpoch = (this.characterEpoch || 0) + 1;
+    this.bodyEpoch = (this.bodyEpoch || 0) + 1;
+    this.faceEpoch = (this.faceEpoch || 0) + 1;
+  },
+  clearSprite() {
+    if (this.characterimg) this.characterimg = '';
+    if (this.faceimg) this.faceimg = '';
+  },
+  // 把所有“该不该显示文字”的条件合成一次，避免各处各写一套漏掉一个
+  syncTextVisibility() {
+    const show = this.pageShow === true && !this.isEnding;
+    if (this.showBoard !== show) this.showBoard = show;
+    const showText = show && !this.hideText;
+    if (this.showText !== showText) this.showText = showText;
+  },
+  setHideText(hidden) {
+    const value = hidden === true;
+    if (this.hideText !== value) this.hideText = value;
+    this.syncTextVisibility();
+  },
+  setSprite(sprite) {
+    // 只有身体图变化时才重建身体 <image>；只换表情时身体元素保持挂载，
+    // 避免每句台词都重新解码整张身体图（这是翻页卡顿的主要来源之一）
+    const bodyChanged = this.characterimg !== sprite.bodyImg;
+    const faceChanged = bodyChanged || this.faceimg !== sprite.faceImg;
+    this.characterEpoch = (this.characterEpoch || 0) + 1;
+    if (bodyChanged) {
+      this.bodyEpoch = (this.bodyEpoch || 0) + 1;
+      this.faceEpoch = (this.faceEpoch || 0) + 1;
+    } else if (faceChanged) {
+      this.faceEpoch = (this.faceEpoch || 0) + 1;
+    }
+    this._spriteEpoch = this.characterEpoch;
+    // 数值保底：任何 NaN/0 都会让 <image> 尺寸为 0 而“看不见”
+    const num = (v, fb) => (typeof v === 'number' && isFinite(v) && v > 0 ? v : fb);
+    // 坐标允许负值：宽立绘居中时 left 必须为负（两侧均匀裁切），不能按尺寸规则拦掉
+    const pos = (v, fb) => (typeof v === 'number' && isFinite(v) ? v : fb);
+    sprite.bodyW = num(sprite.bodyW, 100);
+    sprite.bodyH = num(sprite.bodyH, 480);
+    sprite.bodyPixelW = num(sprite.bodyPixelW, sprite.bodyW);
+    sprite.bodyPixelH = num(sprite.bodyPixelH, sprite.bodyH);
+    sprite.faceX = pos(sprite.faceX, 0);
+    sprite.faceY = pos(sprite.faceY, 0);
+    sprite.facePixelW = num(sprite.facePixelW, 1);
+    sprite.facePixelH = num(sprite.facePixelH, 1);
+    sprite.bodyLeft = pos(sprite.bodyLeft, 0);
+    sprite.bodyTop = pos(sprite.bodyTop, 0);
+    this.characterimg = sprite.bodyImg;
+    this.bodyW = sprite.bodyW;
+    this.bodyH = sprite.bodyH;
+    this.bodyPixelW = sprite.bodyPixelW;
+    this.bodyPixelH = sprite.bodyPixelH;
+    this.faceimg = sprite.faceImg;
+    this.facePixelW = sprite.facePixelW || sprite.faceW;
+    this.facePixelH = sprite.facePixelH || sprite.faceH;
+    this.facex = sprite.faceX;
+    this.facey = sprite.faceY;
+    this.facew = sprite.faceW;
+    this.faceh = sprite.faceH;
+    this.bodyLeft = sprite.bodyLeft;
+    this.bodyTop = sprite.bodyTop;
+  },
+
+  onInit() {
+    try {
+      initMask(this);
+    } catch (e) {
+      console.error('onInit initMask失败:', e && (e.message || e));
+    }
+    // 非界面状态放在普通实例属性上，避免进入 data 的深层响应式观察
+    try {
+    Object.assign(this, {
+      animatingProgressId: null, animationStartAt: 0, animationSwapped: false,
+      animationBlackShown: false, animationBlackAt: 0, animationSwapAt: 0, animationChoiceScript: null, animationChoiceProgressId: null,
+      autoPlayDelay: 2000,
+      blockSize: 500, character: " ", characterData: null,
+      choose1To: 1, choose2To: 1, choose3To: 1, choose4To: 1, choose5To: 1,
+      contect: "", currentBlockIndex: 0, currentTextIndex: 0,
+      fontSize: 22,
+      isFlashActive: false, isGameEngineLoaded: false, isLoadingScript: false,
+      isTyping: false, lastCharacterRef: '', lastCharacterZoom: 100, lastSavedProgress: 1,
+      lastScrollTime: 0, maxSaveSlots: 100, animationNext: null,
+      pendingSaves: {}, preloadDistance: 10, quickCacheSize: 30,
+      quickNavigationCache: {}, quickNavigationQueue: [], quickSpeed: 50,
+      readBlocks: {}, saveThreshold: 10, screenAlwaysOn: true,
+      scrollThrottleDelay: 200, skipOnlyRead: false, textSpeed: 25,
+      typewriterStart: 0, typewriterTimes: [],
+      // 性能相关：统一定时器 + 智能延时/帧率/标点开关
+      timers: new TimerRegistry(),
+      smartTiming: true,
+      frame60: false,
+      punctuationPause: true,
+      _isVisible: false,
+      _loadingSaveSlots: false,
+      _saveSlotsReady: false,
+      _saveSlotsPromise: null
+    });
+    } catch (e) {
+      console.error('onInit Object.assign失败:', e && (e.message || e));
+    }
+    if (!this.timers) {
+      // 定时器表初始化失败时的最小兜底，避免后续 onHide/打字机直接崩
+      const ids = {};
+      this.timers = {
+        setTimeout(n, cb, d) { this.clear(n); ids[n] = { id: setTimeout(() => { delete ids[n]; cb(); }, d), type: 'timeout' }; return ids[n].id; },
+        setInterval(n, cb, d) { this.clear(n); ids[n] = { id: setInterval(cb, d), type: 'interval' }; return ids[n].id; },
+        clear(n) { const h = ids[n]; if (h) { if (h.type === 'timeout') clearTimeout(h.id); else clearInterval(h.id); delete ids[n]; } },
+        clearAll() { Object.keys(ids).forEach((n) => this.clear(n)); }
+      };
+    }
+    // 任一初始化步骤失败都不能让 branchConfig 缺失：否则 runShowLoad 会在
+    // 设置 branchConfig.choices 时抛错，导致剧情不加载、进度停在 1。
+    try {
+      this.branchConfig = createBranchConfig();
+    } catch (e) {
+      console.error('onInit branchConfig失败:', e && (e.message || e));
+    }
+    if (!this.branchConfig) this.branchConfig = this.createFallbackBranchConfig();
+    try {
+      this.gameEngine = new GameEngine();
+    } catch (e) {
+      console.error('onInit GameEngine失败:', e && (e.message || e));
+    }
+    try { this.updateTime(); } catch (e) {}
+    this.currentBackgroundScaleClass = 'bg-scale-1';
+  },
+  createFallbackBranchConfig() {
+    return {
+      noNextPages: {}, noBackPages: {}, hiddenPages: {},
+      choices: {}, end: {}, choicePages: [], routeStarts: []
+    };
+  },
+  onHide() {
+    this._isVisible = false;
+    this.stopAutoplay();
+    this.stopQuickGo();
+    this.stopQuickBack();
+    // 页面隐藏时清理闪光弹；cleanupFlashbang 可能启动打字机，所以最后统一清一次
+    this.cleanupFlashbang();
+    this.timers.clearAll();
+    // 先把当前块的已读状态加入待保存，避免块中间退出时丢失已读颜色/已读判定
+    this.markBlockForSave(this.currentBlockIndex);
+    resetNav(this);
+    if (this.readProgress && this.readProgress > 0) {
+      try { storage.set({ key: 'readProgress', value: this.readProgress.toString() }); } catch(e) {}
+    }
+    if (Object.keys(this.pendingSaves).length > 0) this.savePendingBlocks();
+    if (this.gameEngine && this.isGameEngineLoaded) {
+      try { storage.set({ key: 'branchChoices', value: JSON.stringify(this.branchConfig.choices || {}) }); } catch(e) {}
+    }
+  },
+  onDestroy() {
+    this._isVisible = false;
+    this.cleanupFlashbang();
+    this.timers.clearAll();
+    this.markBlockForSave(this.currentBlockIndex);
+    if (Object.keys(this.pendingSaves).length > 0) this.savePendingBlocks();
+    resetNav(this);
+    this.readBlocks = {};
+    this.currentBlockIndex = 0;
+    this.pendingSaves = {};
+    this.quickNavigationCache = {};
+    this.quickNavigationQueue = [];
+    if (this.gameEngine) this.gameEngine.clearAll();
+    // 页面销毁：断开大 JSON 与图片引用，避免页面实例被缓存时继续驻留内存
+    this.characterData = null;
+    this.animationNext = null;
+    this.currentBackground = '';
+    this.nextBackground = '';
+    this.cgimg = '';
+    this.characterimg = '';
+    this.faceimg = '';
+    this.sdimg = '';
+    this.sd0img = '';
+    this.nextSd = '';
+    this.nextSd0 = '';
+    this.nextCgImg = '';
+    this.cgimgF = '';
+  },
+  async onShow(){
+    this._isVisible = true;
+    // 页面切换（移动遮罩）：进入页面的第一步先播
+    enterPage(this);
+    // 其他页面可能改过存档，回到本页时让存档缓存失效
+    this._saveSlotsReady = false;
+    this._saveSlotsPromise = null;
+    // 首次进入：立刻显示“加载中”和默认背景
+    const firstBoot = !this._booted;
+    this._booted = true;
+    if (firstBoot) {
+      this.pageloading();
+      this.displayText = "......加载中......";
+      this.displayCharacter = " ";
+      this.syncTextVisibility();
+    }
+    // 等页面切换遮罩播完再加载数据：动画期间不做解析/读文件，避免卡顿
+    afterMask(this, () => this.runShowLoad(firstBoot));
+  },
+  async runShowLoad(firstBoot){
+    if (!this._isVisible) return;
+    if (!this.branchConfig) this.branchConfig = this.createFallbackBranchConfig();
+    try {
+      // 遮罩结束后：引擎首块、立绘数据、设置、进度、重置标记同时启动，
+      // 让 char_data 的读取/解析与其他 I/O 重叠，缩短进入剧情的串行等待。
+      if (!this.gameEngine) this.gameEngine = new GameEngine();
+      const engineReady = this.isGameEngineLoaded
+        ? Promise.resolve(true)
+        : this.gameEngine.loadGameScript();
+      const charReady = this.characterData
+        ? Promise.resolve(true)
+        : this.loadCharacterData();
+      const resetReady = this.getResetStamp();
+      const [, progress] = await Promise.all([this.loadAllSettings(), this.getReadProgress()]);
+      // 用户在设置页重置过数据：丢弃内存里的旧已读块/分支缓存，否则要重启才生效
+      const resetStamp = await resetReady;
+      if (resetStamp !== this._lastResetStamp) {
+        this._lastResetStamp = resetStamp;
+        this.readBlocks = {};
+        this.currentBlockIndex = 0;
+        this.quickNavigationCache = {};
+        this.quickNavigationQueue = [];
+        this.branchConfig.choices = {};
+      }
+      setFrame60(this.frame60);
+      this.readProgress = progress;
+      this.lastSavedProgress = progress;
+      await Promise.all([this.loadReadPages(), this.loadChoiceRecords()]);
+      if (!this.isGameEngineLoaded) {
+        const loadSuccess = await engineReady;
+        this.isGameEngineLoaded = loadSuccess;
+        if (!loadSuccess) this.displayText = "脚本加载失败";
+      }
+      if (this.isGameEngineLoaded) {
+        // char_data 已提前开始读取，这里通常已就绪；没有则等它完成
+        await charReady;
+        // 加载完成后用“透明度遮罩”从加载中/默认背景切到剧情内容
+        await this.loadPage(this.readProgress, false, 'show');
+      }
+      this.setViewed(await this.isPageRead(this.readProgress));
+    } catch (error) { console.error('onShow执行出错:', error); }
+
+    this.setKeepScreenOn(this.screenAlwaysOn);
+  },
+  
+  // ---------- 设置与存档 ----------
+  async loadAllSettings() {
+    return new Promise((resolve) => {
+      const settings = [
+        { key: 'textSpeedSetting', prop: 'textSpeed', type: 'number' },
+        { key: 'fontSizeSetting', prop: 'fontSize', type: 'number' },
+        { key: 'unreadColorSetting', prop: 'unreadColor', type: 'string' },
+        { key: 'readColorSetting', prop: 'readColor', type: 'string' },
+        { key: 'screenAlwaysOnSetting', prop: 'screenAlwaysOn', type: 'boolean' },
+        { key: 'boldTextSetting', prop: 'boldText', type: 'boolean' },
+        { key: 'skipOnlyReadSetting', prop: 'skipOnlyRead', type: 'boolean' },
+        { key: 'autoPlayDelaySetting', prop: 'autoPlayDelay', type: 'number' },
+        { key: 'smartTimingSetting', prop: 'smartTiming', type: 'boolean' },
+        { key: 'punctuationPauseSetting', prop: 'punctuationPause', type: 'boolean' },
+        { key: FRAME60_KEY, prop: 'frame60', type: 'boolean' }
+      ];
+      let loadedCount = 0;
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      // 首次进入游戏时这些 key 可能都不存在。手环上 storage.get 的某些键
+      // 既不回调 success 也不回调 fail，会让这里永远不 resolve，页面停在“加载中”；
+      // 加一个兜底定时器 + default，保证默认值也能立刻生效。
+      this.timers.setTimeout('settingsLoad', done, 180);
+      settings.forEach(({ key, prop, type }) => {
+        storage.get({ key, success: (data) => {
+            if (data !== null && data !== undefined && data !== '') {
+              if (type === 'number') this[prop] = Number(data);
+              else if (type === 'boolean') this[prop] = data === 'true';
+              else this[prop] = data;
+            }
+            loadedCount++;
+            if (loadedCount === settings.length) done();
+          }, fail: () => { loadedCount++; if (loadedCount === settings.length) done(); }
+        });
+      });
+    });
+  },
+  ensureSaveSlotsLoaded() {
+    if (this._saveSlotsReady) return Promise.resolve(this.saveSlots);
+    if (this._saveSlotsPromise) return this._saveSlotsPromise;
+    this._saveSlotsPromise = readSaveSlots().then((slots) => {
+      this.saveSlots = slots;
+      this._saveSlotsReady = true;
+      this._saveSlotsPromise = null;
+      return slots;
+    }).catch((error) => {
+      this._saveSlotsPromise = null;
+      throw error;
+    });
+    return this._saveSlotsPromise;
+  },
+  async loadSaveSlots(){
+    if (this._loadingSaveSlots) return;
+    this._loadingSaveSlots = true;
+    try {
+      await this.ensureSaveSlotsLoaded();
+    } catch (error) { console.error('加载存档时出错:', error); }
+    finally { this._loadingSaveSlots = false; }
+  },
+  async addSaveSlot() {
+    try { await this.ensureSaveSlotsLoaded(); } catch (e) { prompt.showToast({ message: '读取存档失败', duration: 2000 }); return; }
+    if (this.saveSlots.length >= this.maxSaveSlots) { prompt.showToast({ message: `已达到最大存档位数量(${this.maxSaveSlots})`, duration: 2000 }); return; }
+    const newSlotId = this.saveSlots.length + 1;
+    this.saveSlots.push({ id: newSlotId, text: "空", progress: 1 });
+    this.saveSlots = [...this.saveSlots];
+    const saved = await writeSaveSlots(this.saveSlots);
+    if (saved) {
+      this.saveSlots = saved;
+      prompt.showToast({ message: `已添加存档位${newSlotId}`, duration: 2000 });
+    } else {
+      this._saveSlotsReady = false;
+      prompt.showToast({ message: '添加存档位失败', duration: 2000 });
+    }
+  },
+  async saveToSlot(slotIndex) {
+    try { await this.ensureSaveSlotsLoaded(); } catch (e) { prompt.showToast({ message: '读取存档失败', duration: 2000 }); return; }
+    if (slotIndex > this.saveSlots.length) { prompt.showToast({ message: '存档位不存在', duration: 2000 }); return; }
+    const slot = this.saveSlots[slotIndex - 1];
+    slot.progress = this.readProgress;
+    slot.text = `进度${this.readProgress}`;
+    this.saveSlots = [...this.saveSlots];
+    const saved = await writeSaveSlots(this.saveSlots);
+    if (saved) {
+      this.saveSlots = saved;
+      prompt.showToast({ message: '保存成功', duration: 2000 });
+    } else {
+      this._saveSlotsReady = false;
+      prompt.showToast({ message: '保存失败', duration: 2000 });
+    }
+  },
+  async deleteSlot(slotIndex) {
+    try { await this.ensureSaveSlotsLoaded(); } catch (e) { prompt.showToast({ message: '读取存档失败', duration: 1000 }); return; }
+    if (slotIndex <= 0 || slotIndex > this.saveSlots.length) { prompt.showToast({ message: '存档位不存在', duration: 1000 }); return; }
+    this.saveSlots.splice(slotIndex - 1, 1);
+    this.saveSlots = [...this.saveSlots];
+    const saved = await writeSaveSlots(this.saveSlots);
+    if (saved) {
+      this.saveSlots = saved;
+      prompt.showToast({ message: `存档位${slotIndex}已删除`, duration: 1500 });
+    } else {
+      this._saveSlotsReady = false;
+      prompt.showToast({ message: '删除存档位失败', duration: 1500 });
+    }
+  },
+  async reloadAllSaveSlots() {
+    this.saveSlots = await readSaveSlots();
+    return true;
+  },
+  quickSave() { this.saveToSlot(1); this.contrlcenterShow = false; },
+  async loadSlot(slotIndex){
+    this.pageloading();
+    try {
+      const slots = await readSaveSlots();
+      const slot = slots[slotIndex - 1];
+      const savedProgress = (slot && slot.progress) || 1;
+      await this.handleBlockChange(savedProgress);
+      this.readProgress = savedProgress;
+      this.loadPage(this.readProgress, false, 'show');
+      this.loadShow = false;
+      this.contrlcenterShow = false;
+      this.stopAutoplay();
+      this.stopQuickGo();
+      this.stopQuickBack();
+    } catch (e) {
+      prompt.showToast({ message: '加载失败', duration: 2000 });
+    }
+  },
+  loadStart(slotIndex) { this.loadSlot(slotIndex); this.contrlcenterShow = false; },
+  async handleBlockChange(newPageId) {
+    this.updateProgressSignals(newPageId);
+    const newBlockIndex = this.getBlockIndex(newPageId);
+    const oldBlockIndex = this.currentBlockIndex;
+    if (newBlockIndex !== oldBlockIndex) {
+      if (Object.keys(this.pendingSaves).length > 0) await this.savePendingBlocks();
+      await this.loadBlock(newBlockIndex);
+      this.currentBlockIndex = newBlockIndex;
+      this.preloadAdjacentBlocks(newPageId);
+      this.smartCleanBlocks(newPageId);
+    }
+  },
+  getResetStamp() {
+    return new Promise((resolve) => {
+      storage.get({ key: 'userDataReset', success: (data) => resolve(data || ''), fail: () => resolve('') });
+    });
+  },
+  saveProgressToStorage() {
+    if (this.readProgress !== this.lastSavedProgress) {
+      this.lastSavedProgress = this.readProgress;
+      storage.set({ key: 'readProgress', value: this.readProgress.toString() });
+    }
+  },
+  
+  // ---------- 核心页面加载 ----------
+  async loadPage(progressId, skipAnim, dir){
+    if (this.isLoadingScript) return;
+    // 动画播放期间来了新页（快进/快退/读档/菜单跳页）：强制结束动画到目标页，再加载新页
+    if (this.isAnimating) this.forceFinishAnimation();
+    this.isLoadingScript = true;
+    // 上一页的预取/延迟闪光不能落到新页面上
+    this.timers.clear('flashbangDelay');
+    // 新页开始时给旧立绘原样保留（引用/坐标都不变），两个 <image> 元素就不会被重建，
+    // 等真正要换图时再由 applyCharacter 换元素，避免每翻一页都重新解码身体
+    if (!this.characterimg && this._spriteEpoch !== this.characterEpoch) this._spriteEpoch = this.characterEpoch;
+    try {
+      if (!this.gameEngine || !this.isGameEngineLoaded) {
+        this.gameEngine = new GameEngine();
+        const loadSuccess = await this.gameEngine.loadGameScript();
+        this.isGameEngineLoaded = loadSuccess;
+        if (!loadSuccess) { this.displayText = "脚本加载失败，请重新启动应用"; this.isLoadingScript = false; return; }
+      }
+      const script = await this.gameEngine.getScript(progressId);
+      if (!script) { this.contect = "加载失败，请检查脚本文件"; this.displayText = this.contect; this.displayCharacter = "系统"; this.isLoadingScript = false; return; }
+
+      // 解析缩放等（blur 页背景放大模拟模糊）
+      const backgroundScaleClass = this.getBackgroundScaleClass(100, script.blur);
+      
+      let newBackground = script.background || "";
+      const newCharacter = script.speaker || "";
+      const newContect = script.text || "";
+      let newCg = script.cg || "";
+      const newCharacterImg = script.character || "";
+      let newSd = script.sd || "";
+      let newSd0 = script.sd0 || "";
+      let newCgImg = script.cgimg || "";
+      // 选项页: 背景/cg/sd 继承上一页
+      if (script.choose) {
+        if (!newBackground) newBackground = this.currentBackground;
+        if (!newCg) newCg = this.cgimg;
+        if (!newSd) newSd = this.sdimg;
+        if (!newSd0) newSd0 = this.sd0img;
+        if (!newCgImg) newCgImg = this.cgimgF;
+      }
+
+      // 透明叠层和 SD 一样：动画时保留旧层，纯黑 commit 时再换；
+      // 非动画分支下面会直接更新。
+
+      // 震屏效果
+      if (script.effect) {
+        vibrator.vibrate({ duration: 100 });
+      }
+      
+      const parsed = this.parseTextFontSize(newContect, script.fs || 100);
+      const actualContect = parsed.text;
+      const textFontSize = parsed.fontSize;
+      
+      // 背景变化或 CG 有无变化时播放切换动画；SD 自身不触发背景动画。
+      // SD 只作为目标页的一部分，在纯黑 commit 时和背景一起换。
+      const cgStateChanged = (!!newCg) !== (!!this.cgimg);
+      const shouldAnimate = !skipAnim && ((newBackground && newBackground !== this.currentBackground) || cgStateChanged);
+      const nextSprite = newCharacterImg
+        ? this.resolveSpriteCached(newCharacterImg, script.cs)
+        : null;
+      
+      // 闪光弹页面（前进进入）：白色遮罩直接 100%，同时切换目标页内容，
+      // 然后白色淡出到 0%。回退时不播放闪光弹。
+      const isBack = dir === 'back';
+      // 只有正常前进（点击）进入闪光页才播白闪；初次进入/读档/回退都不播
+      const flashPage = !!script.flash && !isBack && dir !== 'show';
+      const nextSnapshot = {
+        background: newBackground,
+        cg: newCg,
+        sd: newSd,
+        sd0: newSd0,
+        cgimg: newCgImg,
+        av: !!script.av,
+        sprite: nextSprite,
+        characterRef: newCharacterImg,
+        zoom: script.cs,
+        speaker: newCharacter,
+        text: actualContect,
+        fontSize: textFontSize,
+        scaleClass: backgroundScaleClass
+      };
+
+      if (flashPage) {
+          this.startFlashAnimation(nextSnapshot, progressId);
+          this.setChoiceData(script, progressId);
+      } else if (shouldAnimate) {
+          // 动画分支：两页的渲染数据都先备好，动画中途只做图层切换
+          this.startBackgroundAnimation({
+            background: newBackground,
+            cg: newCg,
+            sd: newSd,
+            sd0: newSd0,
+            cgimg: newCgImg,
+            av: !!script.av,
+            sprite: nextSprite,
+            characterRef: newCharacterImg,
+            zoom: script.cs,
+            speaker: newCharacter,
+            text: actualContect,
+            fontSize: textFontSize,
+            scaleClass: backgroundScaleClass
+          }, progressId);
+          this.animationChoiceScript = script;
+          this.animationChoiceProgressId = progressId;
+      } else {
+          // 非动画分支：直接应用立绘（使用 applyCharacter 更新界面）
+          this.nextSd = '';
+          this.nextSd0 = '';
+          this.nextCgImg = '';
+          this.applyCharacter(newCharacterImg, false, script.cs);
+          this.avTag = !!script.av;
+          this.updateImageIfNeeded('currentBackground', newBackground, 'background');
+          this.updateFieldIfChanged('currentBackgroundScaleClass', backgroundScaleClass);
+          this.updateImageIfNeeded('cgimg', newCg, 'cg');
+          if (this.cgimgF !== newCgImg) this.cgimgF = newCgImg;
+          if (this.sdimg !== newSd) this.sdimg = newSd;
+          if (this.sd0img !== newSd0) this.sd0img = newSd0;
+          // 确保立绘已经应用
+          this.updateImageIfNeeded('characterimg', this.characterimg, 'character');
+          this.character = newCharacter;
+          this.contect = actualContect;
+          this.updateFieldIfChanged('currentTextFontSize', textFontSize);
+          this.setChoiceData(script, progressId);
+          this.updateFieldIfChanged('displayCharacter', this.character);
+          this.isPageRead(progressId).then(viewed => this.setViewed(viewed)).catch(() => this.setViewed(false));
+          this.startTypewriter();
+      }
+
+      // 文字/动画稳定后再取下一句资源；打字中会由打字机结束时再次调度
+    } catch (error) {
+      console.error('加载页面失败:', error);
+      this.contect = "加载页面失败，请稍后重试";
+      this.displayText = this.contect;
+      this.displayCharacter = "系统";
+    } finally {
+      this.isLoadingScript = false;
+    }
+  },
+  setChoiceData(script, progressId) {
+    const c1 = script.choose1 || "";
+    const c2 = script.choose2 || "";
+    const c3 = script.choose3 || "";
+    const c4 = script.choose4 || "";
+    const c5 = script.choose5 || "";
+    const hasOptions = !!(script.choose && (c1 || c2 || c3 || c4 || c5));
+    // 连续非选项页不重复写 20 个响应式字段（快进时占大头）
+    if (!hasOptions && !this.choose) return;
+
+    if (this.choose1 !== c1) this.choose1 = c1;
+    if (this.choose2 !== c2) this.choose2 = c2;
+    if (this.choose3 !== c3) this.choose3 = c3;
+    if (this.choose4 !== c4) this.choose4 = c4;
+    if (this.choose5 !== c5) this.choose5 = c5;
+    this.choose1To = script.choose1To || progressId;
+    this.choose2To = script.choose2To || progressId;
+    this.choose3To = script.choose3To || progressId;
+    this.choose4To = script.choose4To || progressId;
+    this.choose5To = script.choose5To || progressId;
+
+    const v1 = !!c1.trim();
+    const v2 = !!c2.trim();
+    const v3 = !!c3.trim();
+    const v4 = !!c4.trim();
+    const v5 = !!c5.trim();
+    if (this.choose1Visible !== v1) this.choose1Visible = v1;
+    if (this.choose2Visible !== v2) this.choose2Visible = v2;
+    if (this.choose3Visible !== v3) this.choose3Visible = v3;
+    if (this.choose4Visible !== v4) this.choose4Visible = v4;
+    if (this.choose5Visible !== v5) this.choose5Visible = v5;
+
+    const choose = !!(hasOptions && (v1 || v2 || v3 || v4 || v5));
+    if (this.choose !== choose) this.choose = choose;
+    if (choose) this.setChooseColors(progressId);
+  },
+  
+  // ---------- 逐字显示 ----------
+  startTypewriter() {
+    this.timers.clear('typewriter');
+    const source = String(this.contect || '');
+    this.displayText = "";
+    this.currentTextIndex = 0;
+    this.isTyping = true;
+    this.typewriterStart = Date.now();
+    // 逐字显示：按“每个字该出现的时间”预计算时间表，再按帧循环检查。
+    // 以前每个字一个 setTimeout：5ms/字 时定时器被系统合并、每字一次 setData 卡顿。
+    // 现在每帧（33/16ms）只 setData 一次，把该帧到点的所有字一次补上。
+    const speed = Math.max(1, Number(this.textSpeed) || 25);
+    const times = buildTypewriterSchedule(source, speed, this.punctuationPause);
+    const total = source.length;
+    const scrollToBottom = () => {
+      const now = Date.now();
+      if (now - this.lastScrollTime > this.scrollThrottleDelay) {
+        const sc = this.$element('Scroll');
+        if (sc) sc.scrollTo({ top: 9999, behavior: 'smooth' });
+        this.lastScrollTime = now;
+      }
+    };
+    const finish = () => {
+      this.isTyping = false;
+      this.timers.clear('typewriter');
+      scrollToBottom();
+      if (this.isAutoing) this.scheduleNextPage();
+    };
+    const tick = () => {
+      if (!this.isTyping) return;
+      const elapsed = Date.now() - this.typewriterStart;
+      // 找到按时间表在当前 elapsed 应显示的字数（单调推进，不回头）
+      let idx = this.currentTextIndex;
+      while (idx < total && times[idx + 1] <= elapsed) idx++;
+      if (idx > this.currentTextIndex) {
+        this.currentTextIndex = idx;
+        this.displayText = idx >= total ? source : source.substring(0, idx);
+        if (idx % 20 === 0 || idx >= total || (idx - this._typeScrollAt || 0) >= 20) {
+          this._typeScrollAt = idx;
+          scrollToBottom();
+        }
+      }
+      if (idx >= total) { finish(); return; }
+      this.timers.setTimeout('typewriter', tick, getFrameInterval());
+    };
+    if (!total) { finish(); return; }
+    this.timers.setTimeout('typewriter', tick, getFrameInterval());
+  },
+  skipTyping() {
+    if (this.skipOnlyRead) {
+      this.isPageRead(this.readProgress).then(viewed => { if (viewed) this.completeSkipTyping(); }).catch(() => this.completeSkipTyping());
+    } else this.completeSkipTyping();
+  },
+  completeSkipTyping() {
+    this.timers.clear('typewriter');
+    this.displayText = this.contect;
+    this.isTyping = false;
+    const now = Date.now();
+    if (now - this.lastScrollTime > this.scrollThrottleDelay) {
+      this.$element('Scroll').scrollTo({ top: 9999, behavior: 'smooth' });
+      this.lastScrollTime = now;
+    }
+    // 手动点掉打字机后，自动播放和预加载都要继续走
+    if (this.isAutoing) this.scheduleNextPage();
+  },
+  
+  // ---------- 结局序列 ----------
+  triggerEndSequence(text) {
+    this.stopAutoplay();
+    this.stopQuickGo();
+    this.stopQuickBack();
+    this.timers.clear('typewriter');
+    this.timers.clear('flashbangDelay');
+    this.isTyping = false;
+
+    this.isEnding = true;
+    this.syncTextVisibility();
+    this.endText = text;
+    this.endAnimationDone = false;
+    
+    this.choose = false;
+    this.setHideText(true);
+    this.pageShow = true;
+    
+    this.startBackgroundAnimation({
+      background: '/common/bg/画面_白.jpg',
+      cg: '',
+      sd: '',
+      sprite: null,
+      characterRef: '',
+      zoom: 100,
+      speaker: '',
+      text: '',
+      fontSize: this.fontSize,
+      scaleClass: 'bg-scale-1'
+    }, null);
+  },
+  
+  endClickReturn() {
+    this.indexRoute();
+  },
+  
+  playPage() {
+    if (this.isEnding && this.endAnimationDone) return;
+    // 闪光弹期间禁止切换页面显示隐藏，避免冲突
+    if (this.isFlashActive) return;
+    if (this.pageShow === false) { this.pageShow = true; this.syncTextVisibility(); }
+  },
+  
+  // 翻页逻辑：新增 hiddenPages 跳转，同时闪光弹期间不允许翻页
+  async nextPage(){ 
+    // 切换动画期间点击无效，不允许打断动画
+    if (this.isTyping || this.isAnimating || this.isGoing || this.isBacking || this.isLoadingScript) return;
+    if (this.isFlashActive) return;   // 闪光弹期间禁止翻页
+    if (this.choose === true){ this.stopAutoplay(); return; }
+    const endText = this.checkEndPage(this.readProgress);
+    if (endText) {
+      this.triggerEndSequence(endText);
+      return;
+    }
+    if (this.branchConfig.hiddenPages[this.readProgress]) {
+      const targetId = this.branchConfig.hiddenPages[this.readProgress](this.branchConfig.choices);
+      if (targetId !== this.readProgress) {
+        await this.markPageAsRead(this.readProgress);
+        // 先等本块读完再跳（路由目标可能跨块），并提前开始取目标页资源
+        this.readProgress = targetId;
+        await this.saveOnBlockTransition(this.readProgress);
+        this.loadPage(this.readProgress);
+        return;
+      }
+    }
+    await this.markPageAsRead(this.readProgress);
+    const specialJump = this.checkSpecialJump(this.readProgress, 'next');
+    if (specialJump != null) { this.readProgress = specialJump; await this.saveOnBlockTransition(this.readProgress); this.loadPage(this.readProgress); return; }
+    if (!this.choose) { this.readProgress++; await this.saveOnBlockTransition(this.readProgress); this.loadPage(this.readProgress); }
+  },
+  
+  // ---------- 页面显示隐藏 ----------
+  displayPage(){ 
+    if(this.isAnimating || this.isAutoing || this.isGoing || this.isBacking || this.contrlcenterShow || this.isEnding) return;
+    if (this.isFlashActive) return;   // 闪光弹期间不响应长按
+    this.pageShow = !this.pageShow;
+    this.syncTextVisibility();
+  },
+  
+  // ---------- 路由 ----------
+  settingsRoute(){ this.stopAutoplay(); this.stopQuickGo(); this.stopQuickBack(); goPage(this, 'pages/settings'); },
+  lctRoute(){ this.stopAutoplay(); this.stopQuickGo(); this.stopQuickBack(); goPage(this, 'pages/lct'); },
+  // 返回主页：清栈重建 index，新首页 initMask 能保证动画首帧被盖住。
+  indexRoute(){ this.stopAutoplay(); this.stopQuickGo(); this.stopQuickBack(); replaceRoot(this, 'pages/index'); },
+  pageloading(){
+    this.currentBackground = "/common/bg/black.jpg";
+    this.currentBackgroundScaleClass = 'bg-scale-1';
+    // 读档时强制重建立绘元素，别让存档页残留的立绘节点带着旧尺寸过渡过来
+    this.lastCharacterRef = '';
+    this.lastCharacterZoom = 100;
+    this.invalidateCharacter();
+    this.clearSprite();
+    this.cgimg = "";
+    this.cgimgF = "";
+    this.sd0img = "";
+    this.displayText = "......加载中......";
+    this.displayCharacter = " ";
+    this.currentTextFontSize = this.fontSize;
+  },
+  toTop(){ this.$element('Scroll').scrollTo({ top: 0, left: 0, behavior: 'smooth' }); },
+  
+  // ---------- 页面滚动操作----------
+  hidecontrlcenter(){ this.contrlcenterShow = false; },
+  pageSwipe(e){
+    if (this.isEnding) return;
+    if (this.isFlashActive) return;   // 闪光弹期间禁止滑动手势
+    if (this.isLoadingScript) return; // 防止连滑时 readProgress 与显示页错位
+    // 只有左右翻页滑动才停止快进/快退；上下滑动（菜单）不改变这三个状态
+    if (e.direction === 'left') {
+      if (this.isGoing) this.stopQuickGo();
+      if (this.isBacking) this.stopQuickBack();
+    }
+    // 动画期间又退了一次：直接打断动画，显示“该动画到达的页面”的完整内容，
+    // 这一次回退不再额外往前翻页
+    if (e.direction === 'right' && this.isAnimating) {
+      this.finishAnimationNow();
+      return;
+    }
+    if( e.direction === 'right' && this.readProgress>1 && this.contrlcenterShow === false && this.pageShow === true && !this.isAnimating ) {
+      const specialJump = this.checkSpecialJump(this.readProgress, 'back');
+      if (specialJump != null) { if (specialJump !== this.readProgress) this.readProgress = specialJump; }
+      else { this.readProgress--; }
+      this.saveOnBlockTransition(this.readProgress);
+      this.loadPage(this.readProgress, false, 'back');
+    } else if(e.direction === 'down' && !this.isAnimating){
+      // 动画播放期间禁止进入菜单
+      if (this.contrlcenterShow) return;   // 菜单已打开：重复下滑不重复触发刷新/保存
+      this.contrlcenterShow = true;
+      this.updateTime();
+      // 菜单 UI 先上屏；已读块落盘延后到下一轮事件循环（避免 JSON.stringify 阻塞打开菜单）
+      this.timers.setTimeout('menuSave', () => {
+        this.markBlockForSave(this.currentBlockIndex);
+        this.saveProgressToStorage();
+        this.savePendingBlocks();
+      }, 0);
+    }
+    else if(e.direction === 'up' && !this.isAnimating){ this.contrlcenterShow = false; }
+  },
+  loadSaveSwipe(e) { if (e.direction === 'right') { if (this.loadShow) this.loadconShow(); else if (this.saveShow) this.saveconShow(); } },
+  controlCenterSwipe(e) { if (e.direction === 'right') this.hidecontrlcenter(); },
+  loadconShow(){ this.loadShow = !this.loadShow; if (this.loadShow) { this.stopAutoplay(); this.stopQuickGo(); this.stopQuickBack(); this.loadSaveSlots(); } },
+  saveconShow(){ this.saveShow = !this.saveShow; if (this.saveShow) { this.stopAutoplay(); this.stopQuickGo(); this.stopQuickBack(); this.loadSaveSlots(); } },
+  
+  async loadChoiceRecords() {
+    return new Promise((resolve) => {
+      storage.get({ key: 'branchChoices', success: (data) => { try { this.branchConfig.choices = JSON.parse(data); } catch(e) { this.branchConfig.choices = {}; } resolve(); }, fail: () => { this.branchConfig.choices = {}; resolve(); } });
+    });
+  },
+  setChooseColors(progressId) {
+    const choice = this.branchConfig.choices[progressId];
+    this.choose1Color = (choice === 1) ? this.readColor : this.unreadColor;
+    this.choose2Color = (choice === 2) ? this.readColor : this.unreadColor;
+    this.choose3Color = (choice === 3) ? this.readColor : this.unreadColor;
+    this.choose4Color = (choice === 4) ? this.readColor : this.unreadColor;
+    this.choose5Color = (choice === 5) ? this.readColor : this.unreadColor;
+  },
+  getReadProgress() { return new Promise((resolve) => storage.get({ key: 'readProgress', success: (data) => resolve(Number(data) || 1), fail: () => resolve(1) })); }
+};
+</script>
+
+<style>
+.page{
+  background-color: rgb(255, 255, 255);
+  flex-direction: column;
+  justify-content:center;
+  align-items: center;
+  margin: auto;
+  width: 336px;
+  height: 480px;
+  position: relative;
+  overflow: hidden;
+}
+
+/* 背景图片样式 */
+.backgroundimg{
+  position: absolute;
+  flex-direction: column;
+  align-items: center;
+  object-fit: cover;
+  object-position: center;
+  height: 480px;
+  width: 100%;
+  z-index: 1;
+  /* 缩放中心：屏幕正中偏上 30px（336×480 → 168,210） */
+  transform-origin: 168px 210px;
+}
+.next-background{
+  z-index: 1;
+}
+
+/* 背景缩放类 */
+.bg-scale-blur {
+  transform: scale(1.12);
+}
+.bg-scale-1 { transform: scale(1) translate(0px, 0px); }
+.bg-scale-11 { transform: scale(1.1) translate(-20px, -20px); }
+
+/* CG图片样式 */
+.cgimg{
+  position: absolute;
+  flex-direction: column;
+  align-items: center;
+  object-fit: cover;
+  object-position: center;
+  height: 100%;
+  width: 336px;
+  top: 0;
+  left: 0;
+  z-index: 2;
+}
+.next-cg{
+  z-index: 2;
+}
+
+/* 立绘容器 */
+.character-container {
+  position: absolute;
+  width: 336px;
+  height: 480px;
+  overflow-x: hidden;
+  overflow-y: hidden;
+  top: 0;
+  left: 0;
+  z-index: 10;
+}
+.char-wrap{
+  position: absolute;
+  /* 表情层可能略超出身体画布（半身立绘），留出余量别被裁掉 */
+  overflow: visible;
+  /* 高于背景(1)/CG(2)/对话框(5)，确保立绘不被覆盖 */
+  z-index: 10;
+}
+
+/* SD 小人 */
+.sd-preload {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 336px;
+  height: 480px;
+  opacity: 0;
+  z-index: -1;
+}
+.sd-container {
+  position: absolute;
+  width: 336px;
+  height: 480px;
+  overflow: hidden;
+  top: 0;
+  left: 0;
+  z-index: 4;
+}
+.cgimg-preload {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 336px;
+  height: 480px;
+  opacity: 0;
+  z-index: -1;
+}
+.cgimg-overlay {
+  position: absolute;
+  left: 0; top: 0;
+  width: 336px; height: 480px;
+  object-fit: contain;
+  z-index: 4;
+}
+.sdimg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 336px;
+  height: 480px;
+  z-index: 4;
+}
+
+/* 预加载占位图：必须实际挂载才会触发解码，尺寸缩到 1px 避免占画面 */
+/* 立绘基础样式 */
+.characterimg{
+  position: absolute;
+  left: 0;
+  top: 0;
+  width:100%;
+  height:100%;
+  object-fit: fill;
+  z-index: 3;
+}
+/* 表情只给落点，不给宽高：宽高由模板按文件真实像素写死，
+   避免取景/内联尺寸被引擎当成“填充框”把眼睛拉大 */
+.faceimg{
+  position: absolute;
+  z-index: 4;
+}
+.next-character{
+  z-index: 3;
+}
+
+/* 黑色遮罩层 */
+.background-mask{
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  top: 0;
+  left: 0;
+  /* 必须高于立绘(10)/对话框(5)/文字(6)/选项(10)，否则切换时只有背景变黑，
+     立绘和文字一直亮着 —— 之前就是用 4，结果动画看起来完全不对 */
+  z-index: 900;
+}
+
+/* 闪光弹白色遮罩层 */
+.flashbang-mask {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-color: #ffffff;
+  z-index: 1000;
+}
+
+/* 对话框 */
+.board{
+  position: absolute;
+  object-fit: contain;
+  bottom: 0;
+  z-index: 5;
+}
+
+/* 角色名 */
+.character{
+  position: absolute;
+  top:290px;
+  left: 30px;
+  right: 5px;
+  font-size: 24px;
+  color: #ffffff;
+  z-index: 6;
+}
+
+/* 文本滚动区域 */
+.scroll2{
+  flex-direction: column;
+  justify-content:flex-start;
+  align-items: flex-start;
+  position: absolute;
+  top:330px;
+  bottom:0px;
+  left: 15px;
+  right: 15px;
+  z-index: 6;
+}
+
+.contect{
+  font-size:30px;
+  font-weight: 100;
+  color: #d495d4;
+}
+
+/* 选择选项样式 - 支持滚动以容纳5个及以上选项 */
+.choose {
+  flex-direction: column;
+  justify-content:flex-start;
+  align-items: center;
+  position: absolute;
+  top: 80px;
+  max-height: 300px;
+  overflow-y: auto;
+  z-index: 10;
+  width: 100%;
+}
+.choosetext{
+  color: #ffffff;
+  margin-top: 15px;
+  background-color: rgba(0, 0, 0, 0.5);
+  padding: 4px 8px;
+  border-radius: 10px;
+  font-size:30px;
+  font-weight: 800;
+  width: 260px;
+  box-sizing: border-box;
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: normal;
+  word-break: break-word;
+}
+
+/* 跳过按钮样式 */
+/* ANOTHER VIEW 标记（方案 A：双层 text，无 text-shadow 支持）：
+   top 20px 与右侧快进按钮同高；白字不透明；下层黑影 rgba(0,0,0,0.2) 右下 +1px；
+   字号 17px 使 11 个西文字符 ≈ 96px，与“停止快进”4 个汉字（24px）等宽 */
+.avtag-shadow { position: absolute; left: 31px; top: 26px; font-size: 17px; color: rgba(0,0,0,0.2); }
+.avtag-text { position: absolute; left: 30px; top: 25px; font-size: 17px; color: #ffffff; }
+.skip-btn2 { position: absolute; top:20px; right: 20px; z-index: 10; background-color:rgba(0,0,0,0.5); padding:5px 10px; border-radius:10px; }
+.skip-btn3 { position: absolute; top:20px; right: 20px; z-index: 10; background-color:rgba(0,0,0,0.5); padding:5px 10px; border-radius:10px; }
+.skip-btn4 { position: absolute; top:20px; right: 20px; z-index: 10; background-color:rgba(0,0,0,0.5); padding:5px 10px; border-radius:10px; }
+.skip-btn2 text { font-size: 24px; color: #ffffff50; }
+.skip-btn3 text { font-size: 24px; color: #ffffff50; }
+.skip-btn4 text { font-size: 24px; color: #ffffff50; }
+
+/* 控制中心页面样式 */
+.page1{
+  position: absolute;
+  background-color: rgba(255, 255, 255, 0.863);
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  margin: auto;
+  width: 100%;
+  bottom: 0;
+  top:0;
+  z-index: 20;
+}
+.load{
+  margin-top: 20px;
+  font-size: 35px;
+  color: #232525f6;
+  font-weight: 800;
+  width: 80%;
+  background-color: rgba(250, 233, 187, 0.507);
+  text-align: center;
+}
+.load2{
+  margin-top: 15px;
+  font-size: 35px;
+  color: #232525f6;
+  font-weight: 800;
+  width: 80%;
+  text-align: center;
+}
+.load3{
+  margin-top: 20px;
+  font-size: 24px;
+  color: #232525f6;
+  width: 80%;
+  background-color: rgba(250, 233, 187, 0.507);
+  text-align: center;
+}
+
+.scroll{
+  top:5px;
+  height: 400px;
+  text-align: left;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: center;
+  z-index: 0;
+  flex: 1;
+  width: 100%;
+}
+
+.save-item { flex-direction: column; justify-content: center; align-items: center; }
+.save-add { justify-content: center; align-items: center; }
+
+/* 页面切换遮罩（fx 风格横向布帘） */
+.page-transition-mask {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 336px;
+  height: 480px;
+  background-color: #000000;
+  z-index: 3000;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+/* 结局画面覆盖层 */
+.end-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-color: transparent;
+  justify-content: center;
+  align-items: center;
+  z-index: 100;
+}
+
+.end-text {
+  font-size: 36px;
+  font-weight: bold;
+  color: #000000;
+  text-align: center;
+  padding: 20px;
+}
+</style>

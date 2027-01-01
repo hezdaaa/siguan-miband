@@ -1,0 +1,283 @@
+<template>
+    <div class="page">
+    <img class="bcg" src="/common/bg/空_夜.jpg"></img>
+
+        <scroll id="mainScroll" class="scroll" scroll-y="{{true}}">
+            <!-- 主线 -->
+            <div class="page1" if="{{page === 1}}">
+                <div class="content1"><text class="mid1">主线</text></div>
+                <div for="{{commonChapters}}" tid="line" class="content" onclick="loadStart($item.line)">
+                    <text class="mid">{{$item.label}}</text>
+                <text class="mid2">↓</text>
+                </div>
+                <text class="mid">◆</text><text class="mid2"></text>
+            </div>
+
+</scroll>
+            <img class="bt" src="/common/bt.png"></img>
+            <img class="hd" src="/common/hd.png"></img>
+
+            <text class="title1">点击跳转至对应进度</text>
+            <div class="header">
+                <text class="title">流程图</text>
+            </div>
+        <img class="back-btn" src="/common/back.png" onclick="back"></img>
+        <img class="last-btn" src="/common/back.png" onclick="last"></img>
+        <img class="enter-btn" src="/common/go.png" onclick="enter"></img>
+
+        <!-- 页面切换遮罩（fx 风格横向布帘） -->
+        <div class="page-transition-mask" if="{{maskVisible}}" style="left: {{maskX}}px;">
+</div>
+    </div>
+</template>
+
+<script>
+import storage from '@system.storage'
+import { initMask, enterPage, goPage, goBack as navBack, resetNav } from '../../common/nav.js'
+
+export default {
+  "data": {
+    "maskVisible": false,
+    "maskX": 0,
+    "page": 1,
+    "commonChapters": [
+      {"line": 1, "label": "s101"},
+      {"line": 228, "label": "s102"},
+      {"line": 661, "label": "s201"},
+      {"line": 940, "label": "s202"},
+      {"line": 1286, "label": "s203"},
+      {"line": 1622, "label": "s203h"},
+      {"line": 1767, "label": "s204"},
+      {"line": 2099, "label": "s205"},
+      {"line": 2440, "label": "s206"},
+      {"line": 2697, "label": "s301"},
+      {"line": 3665, "label": "s302"},
+      {"line": 3866, "label": "s303"},
+      {"line": 4078, "label": "s304"},
+      {"line": 4594, "label": "s305h"},
+      {"line": 4842, "label": "s405"},
+      {"line": 5145, "label": "s501"},
+      {"line": 5730, "label": "s501h"},
+      {"line": 5890, "label": "s501h2"},
+      {"line": 6249, "label": "s511"},
+      {"line": 6296, "label": "s512"},
+      {"line": 6755, "label": "s601"},
+      {"line": 6919, "label": "s602"},
+      {"line": 7079, "label": "s204_1h"},
+      {"line": 7209, "label": "s205_1h"},
+      {"line": 7365, "label": "s206_1h"},
+      {"line": 7466, "label": "s303_1"},
+      {"line": 7562, "label": "s303_1_1h"},
+      {"line": 7815, "label": "s303_1_2h"},
+      {"line": 8304, "label": "s303_2"},
+      {"line": 8400, "label": "s303_2_1h"},
+      {"line": 8548, "label": "s303_2_2h"},
+      {"line": 8773, "label": "s303_2_3h"},
+      {"line": 8920, "label": "s304_1"},
+      {"line": 9099, "label": "s304_2h"},
+      {"line": 9323, "label": "s304_3"},
+      {"line": 9369, "label": "s405_1h"},
+      {"line": 9880, "label": "s405_2h"},
+      {"line": 10102, "label": "s406_1_1h"},
+      {"line": 10418, "label": "s406_1_2"},
+      {"line": 10523, "label": "s406_1_2h"},
+      {"line": 10775, "label": "s406_1_3h"},
+      {"line": 11143, "label": "s512_1"},
+      {"line": 11203, "label": "s512_1_1"},
+      {"line": 11221, "label": "s512_1_2"},
+      {"line": 11238, "label": "s512_1_3"},
+      {"line": 11260, "label": "s512_2"},
+      {"line": 11291, "label": "s512_2h"},
+      {"line": 11481, "label": "s512_3"},
+      {"line": 11837, "label": "s512_3_1"},
+      {"line": 12050, "label": "s512_3_2h"},
+      {"line": 12451, "label": "s512_3_3h"},
+      {"line": 12564, "label": "s601_1"},
+      {"line": 12688, "label": "s601_2"},
+      {"line": 12694, "label": "s601_2_1h"},
+      {"line": 13231, "label": "s601_2_2"},
+      {"line": 13287, "label": "s601_2_3h"},
+      {"line": 13605, "label": "s601_2_4"},
+      {"line": 13823, "label": "s602_1"},
+      {"line": 14090, "label": "s602_1h"},
+      {"line": 14491, "label": "s602_1h2"},
+      {"line": 14712, "label": "s602_1_1"},
+      {"line": 14914, "label": "s602_2"},
+      {"line": 15275, "label": "s103-104"},
+      {"line": 15419, "label": "s105-106"},
+      {"line": 15892, "label": "s105-106h"},
+      {"line": 16088, "label": "s105-106h2"},
+      {"line": 16152, "label": "s401-402"},
+      {"line": 16577, "label": "s403-404"},
+      {"line": 17123, "label": "s403-404h"}
+    ]
+  },
+    async loadStart(a) {
+    try {
+        await new Promise((resolve, reject) => {
+            storage.set({
+                key: 'readProgress',
+                value: a.toString(),          // 直接用字符串即可
+                success: resolve,
+                fail: reject
+            });
+        });
+        console.log('进度设置成功');
+        goPage(this, 'pages/detail');
+    } catch (error) {
+        console.error('进度设置失败:', error);
+    }
+    },
+    onInit() {
+        initMask(this);
+    },
+
+    onShow() {
+        enterPage(this);
+    },
+    onHide() {
+        resetNav(this);
+    },
+    back(){
+        navBack(this);
+    },
+    last() {
+        if (this.page > 1) {
+            this.page -= 1;
+        } else {
+            this.page = 1;
+        }
+    },
+    enter() {
+        if (this.page < 1) {
+            this.page += 1;
+        } else {
+            this.page = 1;
+        }
+    },
+};
+</script>
+
+<style>
+.page {
+    background-color: #bbbbbb;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+    position: relative;
+}
+/* 页面切换遮罩（fx 风格横向布帘） */
+.page-transition-mask {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 336px;
+    height: 480px;
+    background-color: #000000;
+    z-index: 3000;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+}
+.page1 {
+    background-color: #ffffff00;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+    padding:10px;
+}
+.bcg{
+    position: absolute;
+    width: 336px;
+    height: 480px;
+    top: 0;
+    left: 0;
+    z-index: -1;
+}
+.mid {
+    font-size: 24px;
+    color: #000;
+    background-color: rgba(255, 255, 255, 0.726);
+    width: 250px;
+    border-radius: 15px;
+    padding: 10px;
+    border: 1px solid #e0e0e0;
+    text-align: center;
+}
+.mid1{
+  font-size: 35px;
+  color: #ffffff;
+  font-weight: 800;
+}
+.mid2{
+  font-size: 35px;
+  color: rgba(255, 255, 255, 0.726);
+  font-weight: 800;
+}
+.bt{
+    position: absolute;
+    bottom: 0;
+}
+.hd{
+    position: absolute;
+    top: 0;
+}
+.header {
+    position: absolute;
+    top:0px;
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    margin: 20px;
+}
+.scroll{
+    background-color: #ffffff00;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+    flex:1;
+}
+.title {
+    font-size: 36px;
+    color: #ebebeb;
+    font-weight: bold;
+}
+.title1 {
+    bottom: 5px;
+    position: absolute;
+    font-size: 22px;
+    color: #757575;
+    font-weight: bold;
+}
+.back-btn {
+    position:absolute;
+    left:15px;
+    top: 15px;
+}
+.last-btn {
+    position: absolute;
+    left: 15px;
+    bottom: 15px;
+}
+.enter-btn {
+    position: absolute;
+    right: 15px;
+    bottom: 15px;
+}
+.content {
+    flex-direction: column;
+    align-items: center;
+}
+.content1{
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    background-color: rgba(0, 0, 0, 0.315);
+    border-radius: 15px;
+    padding: 10px;
+    border: 1px solid #e0e0e0;
+    margin-top:75px;
+    margin-bottom:15px;
+}
+</style>

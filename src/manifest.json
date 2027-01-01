@@ -1,0 +1,70 @@
+{
+ "package": "com.siguan",
+ "name": "死馆",
+ "versionName": "1.1.1",
+ "versionCode": 1,
+ "minPlatformVersion": 1000,
+ "icon": "/common/logo.png",
+ "deviceTypeList": [
+  "watch"
+ ],
+ "features": [
+  {
+   "name": "system.app"
+  },
+  {
+   "name": "system.router"
+  },
+  {
+   "name": "system.storage"
+  },
+  {
+   "name": "system.brightness"
+  },
+  {
+   "name": "system.file"
+  },
+  {
+   "name": "system.prompt"
+  },
+  {
+   "name": "system.vibrator"
+  }
+ ],
+ "config": {
+  "logLevel": "log",
+  "designWidth": "device-width"
+ },
+ "router": {
+  "entry": "pages/index",
+  "pages": {
+   "pages/index": {
+    "component": "index"
+   },
+   "pages/detail": {
+    "component": "detail"
+   },
+   "pages/about": {
+    "component": "about"
+   },
+   "pages/settings": {
+    "component": "settings"
+   },
+   "pages/more": {
+    "component": "more"
+   },
+   "pages/cgs": {
+    "component": "cgs"
+   },
+   "pages/cgview": {
+    "component": "cgview"
+   },
+   "pages/lhview": {
+    "component": "lhview"
+   },
+   "pages/lct": {
+    "component": "lct"
+   }
+  }
+ }
+}

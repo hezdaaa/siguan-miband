@@ -1,0 +1,13 @@
+# 安装包统一走 GitHub Releases，不进 Git
+*.rpk
+.DS_Store
+Thumbs.db
+.vscode/
+_b.log
+_build.log
+
+# 构建产物
+node_modules/
+build/
+dist/
+sign/

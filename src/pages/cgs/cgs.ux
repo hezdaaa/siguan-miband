@@ -1,0 +1,146 @@
+<template>
+    <div class="page">
+        <img class="bcg" src="/common/bg/空_夜.jpg" />
+        <img class="bt" src="/common/bt.png" />
+        <img class="hd" src="/common/hd.png" />
+
+        <div class="header">
+            <text class="title">鉴赏模式</text>
+        </div>
+        <div class="content" onclick="showcg">
+            <text class="mid">CG鉴赏</text>
+        </div>
+        <div class="content" onclick="showlh">
+            <text class="mid">立绘鉴赏</text>
+        </div>
+
+        <img class="back-btn" src="/common/back.png" onclick="back" />
+
+        <!-- 页面切换遮罩（fx 风格横向布帘） -->
+        <div class="page-transition-mask" if="{{maskVisible}}" style="left: {{maskX}}px;">
+</div>
+    </div>
+</template>
+
+<script>
+import { initMask, enterPage, goPage, goBack as navBack, resetNav } from '../../common/nav.js'
+
+export default {
+    data: {
+        maskVisible: false,
+        maskX: 0
+    },
+
+    onInit() {
+        initMask(this);
+    },
+
+    onShow() {
+        enterPage(this);
+    },
+
+    onHide() {
+        resetNav(this);
+    },
+
+    back() {
+        navBack(this);
+    },
+
+    // CG 鉴赏、立绘鉴赏各自独立成页，不再靠同一页的 if 切换
+    showcg() {
+        goPage(this, 'pages/cgview');
+    },
+
+    showlh() {
+        goPage(this, 'pages/lhview');
+    }
+};
+</script>
+
+<style>
+.page {
+    background-color: #bbbbbb;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: center;
+    width: 336px;
+    height: 480px;
+    position: relative;
+}
+
+.bcg {
+    position: absolute;
+    width: 336px;
+    height: 480px;
+    top: 0;
+    left: 0;
+    z-index: -1;
+    object-fit: cover;
+}
+
+.bt {
+    position: absolute;
+    bottom: 0;
+    z-index: 10;
+}
+
+.hd {
+    position: absolute;
+    top: 0;
+    z-index: 10;
+}
+
+.header {
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    width: 100%;
+    margin-bottom: 20px;
+}
+
+.title {
+    margin-top: 20px;
+    font-size: 36px;
+    color: #ebebeb;
+    font-weight: bold;
+}
+
+.content {
+    flex-direction: column;
+    align-items: center;
+    width: 90%;
+    background-color: rgba(255, 255, 255, 0.726);
+    border-radius: 15px;
+    padding: 10px;
+    border: 1px solid #e0e0e0;
+    margin: 15px;
+}
+
+.mid {
+    font-size: 35px;
+    color: #000;
+    font-weight: 800;
+}
+
+.back-btn {
+    position: absolute;
+    top: 15px;
+    left: 15px;
+    z-index: 10;
+}
+
+.page-transition-mask {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 336px;
+    height: 480px;
+    background-color: #000000;
+    z-index: 3000;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+}
+
+</style>
